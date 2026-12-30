@@ -1,0 +1,10 @@
+# wordless probe sentences for the scheming state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+He smiled at the desk clerk while his hand slipped the letter into the wrong file.
+She counted the exits again, then folded the map so the back room stayed hidden.
+He drew up the list of names he would call first, and the order in which to call them.
+She let the other two argue, waiting for the moment the room would turn to her.
+He pocketed the receipt before the shopkeeper could look twice and made for the stairwell.
+She wrote the date in the calendar, circled it, and underlined it twice.

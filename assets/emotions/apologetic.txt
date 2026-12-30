@@ -1,0 +1,10 @@
+# wordless probe sentences for the apologetic state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+He held the door for the woman he had cut off and ducked his head, saying it was his fault.
+She sent the message twice, the second time with a short line at the top asking to be forgiven for the delay.
+He set the broken cup on the counter and offered to buy a new one today.
+She put both hands up as she walked in, promising it would not happen again.
+He looked down at the late report and said, in a low voice, that he should have called.
+She waited until the meeting ended and then asked quietly for a minute to make it right.

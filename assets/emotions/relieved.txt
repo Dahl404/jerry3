@@ -1,0 +1,10 @@
+# wordless probe sentences for the relieved state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+She let out the breath she had been holding and sank into the chair.
+He found the keys in his coat pocket and laughed softly, the tightness in his chest easing.
+The call ended and she set the phone down, her shoulders dropping, the knot finally loosening.
+He saw the car still in the driveway and slowed, suddenly aware of how fast his heart had been going.
+She handed over the last of the money, took the receipt, and walked out light on her feet.
+The results came back and she sat down on the step, half laughing, her hands loose at last.

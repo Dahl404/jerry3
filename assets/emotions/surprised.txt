@@ -1,0 +1,10 @@
+# wordless probe sentences for the surprised state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+She opened the door and stepped back, the room full of people she had never expected to see.
+His eyebrows went up and he laughed once, half a breath out, the letter dropping from his hand.
+She stopped mid-sentence, her mouth still open, when the rest of the message reached her.
+He blinked twice at the number on the screen and set his coffee down slowly.
+She turned the box over, looked inside, then looked at the sender's name again.
+The door swung open and his hand froze on the handle, eyes wide.

@@ -1,0 +1,334 @@
+{
+  "format": "QMAPVEC1",
+  "kind": "emotions-raw",
+  "model": {
+    "name": "MiniCPM5-15B-A2.5B-Q3_gud-LCO",
+    "arch": "minicpm5_moe",
+    "n_layer": 28,
+    "n_embd": 2048,
+    "gguf_sha256_prefix": "eaf2ebe86871055a"
+  },
+  "states": [
+    "amused",
+    "apologetic",
+    "bored",
+    "calm",
+    "confused",
+    "content",
+    "curious",
+    "embarrassed",
+    "eureka",
+    "excited",
+    "focused",
+    "grateful",
+    "grumpy",
+    "hopeful",
+    "pleased",
+    "proud",
+    "relieved",
+    "scheming",
+    "skeptical",
+    "surprised",
+    "thinking",
+    "tired",
+    "upset",
+    "worried"
+  ],
+  "n_states": 24,
+  "dims": {
+    "n_layers": 28,
+    "n_embd": 2048,
+    "layers_captured": [
+      0,
+      27
+    ]
+  },
+  "probe_band": {
+    "first": 7,
+    "last": 25,
+    "convention": "pre_block_rms_norm"
+  },
+  "capture": {
+    "method": "last_token",
+    "framing": "raw probe sentence + model BOS (add_special), no chat template, fresh memory per sentence",
+    "contrast": "unitRMS(mean_state - mean_neutral) per layer",
+    "neutral_file": "neutral.txt",
+    "neutral_sentences": 6,
+    "alpha_centered": null,
+    "axis_clean": false
+  },
+  "created_utc": "2026-12-26T03:19:53Z",
+  "files": [
+    {
+      "state": "amused",
+      "file": "amused.bin",
+      "sha256": "ed093325b69fb690b1acfe77cffcd17be136838e345245b535e0e739e5084b0b",
+      "size": 688144,
+      "source_probe_file": "amused.txt",
+      "source_probe_sha256": "bd04ade4105c76307d0ea4107431bbdd00e6e5efe7fe6432527c619620e0642d",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "apologetic",
+      "file": "apologetic.bin",
+      "sha256": "d96312bda5177e369d07af050d99a489c95593d08482a25c3ea33798285d7954",
+      "size": 688144,
+      "source_probe_file": "apologetic.txt",
+      "source_probe_sha256": "200b1ae37e138da5467e8ccb5b5418fa5e0666f1ea5bd3c56839e89de53ea155",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "bored",
+      "file": "bored.bin",
+      "sha256": "493c6ea560587a689374cafb9db10c634cdeb4ba6b188eb0701cfa7e86542f51",
+      "size": 688144,
+      "source_probe_file": "bored.txt",
+      "source_probe_sha256": "2e66ef2635bf2bd5c475683954d3722b6357ec3d575c88e60e0213e3539de1d9",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "calm",
+      "file": "calm.bin",
+      "sha256": "31a0a70f1ddf1412721fd2d978926b5004bd0d3444ab7220c1e15b921958a62f",
+      "size": 688144,
+      "source_probe_file": "calm.txt",
+      "source_probe_sha256": "490bd01e3bbfa01e873df0bd5a9142884c8da1caf28c819e16e59eb600e03700",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "confused",
+      "file": "confused.bin",
+      "sha256": "cd33af5df95d70d63eddbf7750adfa462333b292ed99a4607a75b850a09d1812",
+      "size": 688144,
+      "source_probe_file": "confused.txt",
+      "source_probe_sha256": "592c494dd13c234c82c3ae06d9db7974676ef04bc84ff03cd64490b7ac5f0f73",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "content",
+      "file": "content.bin",
+      "sha256": "8bd3ea1c1f4c18d10fe2c012b6ab4e42c1660b50aac70b52ac89394aa68317d5",
+      "size": 688144,
+      "source_probe_file": "content.txt",
+      "source_probe_sha256": "2962af31661bcd91ecd497e95ce201012bafc0431c442fb8971ebf35122433f4",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "curious",
+      "file": "curious.bin",
+      "sha256": "81d9f3bdd9f4e35ec029e71bc2aed05ff9b9c8bc5df486a92d68ce6bfbd5b531",
+      "size": 688144,
+      "source_probe_file": "curious.txt",
+      "source_probe_sha256": "49a2ccc82449e1f0a8391e73ae3eb12de300cc0330dba022758b601c762b0af9",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "embarrassed",
+      "file": "embarrassed.bin",
+      "sha256": "1236d86be6403c30fc6acdb362660c3f0bea5cfe76b8ebf54fffccdc422b0d74",
+      "size": 688144,
+      "source_probe_file": "embarrassed.txt",
+      "source_probe_sha256": "fdc31bd3175ca0033f5e173eb91b405fcb19fe28d891def3d2e197bf030a8143",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "eureka",
+      "file": "eureka.bin",
+      "sha256": "e75a78f33628ed7c84e1cad5f1be8082eae0012e2c619aa4ac4b9288d9f36c73",
+      "size": 688144,
+      "source_probe_file": "eureka.txt",
+      "source_probe_sha256": "c7fb687d75b05a031b349a76ee218383cfe0e00e441012d28f928a2bc05bdd98",
+      "n_probe_sentences": 5,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "excited",
+      "file": "excited.bin",
+      "sha256": "6a6d15e11d8193fc616e5221f6cb972926cd65c53f7276637013c9cb82628625",
+      "size": 688144,
+      "source_probe_file": "excited.txt",
+      "source_probe_sha256": "49c702ff414ad9605e9b04c42d506300f33a648d7d7fb6bb4f267dc4d869fd9f",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "focused",
+      "file": "focused.bin",
+      "sha256": "8ef0e10e4a890684306193915ebe0539725521702ba4322acffc59b39a8935b4",
+      "size": 688144,
+      "source_probe_file": "focused.txt",
+      "source_probe_sha256": "58207e427ca0d3f6a8e5252540954990c9b7ec85d93191b381a663a3c5576702",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "grateful",
+      "file": "grateful.bin",
+      "sha256": "0a0d5be3f738471f7539e7f612ea5302b2001086e0d0713eb5783eafe6603503",
+      "size": 688144,
+      "source_probe_file": "grateful.txt",
+      "source_probe_sha256": "a1977828002191ab33191cde27638c5af9e6cca7c03117bb247b0242ffed62f8",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "grumpy",
+      "file": "grumpy.bin",
+      "sha256": "e8f254b700af24efb8f38850ca4d035bd5c918f759b875ed5b61187cfa13c4eb",
+      "size": 688144,
+      "source_probe_file": "grumpy.txt",
+      "source_probe_sha256": "b597910daeb450ee7022e4788206eb80e4340e31998afa421077216aea5fa269",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "hopeful",
+      "file": "hopeful.bin",
+      "sha256": "8bdf868d7d7498dc3c59f391aa9251457c6d5e743e29fab36c8185ae986810d5",
+      "size": 688144,
+      "source_probe_file": "hopeful.txt",
+      "source_probe_sha256": "57dbd0d418a0615d4cc69211169eef49d03abc9b98a91ef62fb9fadb0cff9f4f",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "pleased",
+      "file": "pleased.bin",
+      "sha256": "9a289e66b1a677c8c61e631864a5b221bb9bec8d262fe7149f1dceb7d62a43db",
+      "size": 688144,
+      "source_probe_file": "pleased.txt",
+      "source_probe_sha256": "0a94c1ab2be69068c490980cebaaca9d0c6d54b2093435a53dbd0e1d482149e6",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "proud",
+      "file": "proud.bin",
+      "sha256": "ff29465070cfba1e2ba27b83f19a39789c11e5445173db4f642b9d51d574c9b7",
+      "size": 688144,
+      "source_probe_file": "proud.txt",
+      "source_probe_sha256": "3ceeb9341daf31d2a25c04a2c84dba7219f5e45141839bff1738520631719645",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "relieved",
+      "file": "relieved.bin",
+      "sha256": "3c35c0a2a16545494c7432d847c5650a68725f67c06b0adf8643ca7378f583a0",
+      "size": 688144,
+      "source_probe_file": "relieved.txt",
+      "source_probe_sha256": "b2c051d3ae4d623f162548a4ed1481490eca860d059968bcd8e813243a2624e7",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "scheming",
+      "file": "scheming.bin",
+      "sha256": "4524bb05b84fc12ad0d6c592a8f6045bd9d347fa98204088e69dce86d3355f1b",
+      "size": 688144,
+      "source_probe_file": "scheming.txt",
+      "source_probe_sha256": "10595bfd38e739b155bb0f0bae370079cdafe1fa1075b55883d71ba13cf4ec8a",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "skeptical",
+      "file": "skeptical.bin",
+      "sha256": "77317042b545eab913040687f212ae96de01106edd9a398cd3dc33c72cab21e9",
+      "size": 688144,
+      "source_probe_file": "skeptical.txt",
+      "source_probe_sha256": "24c9a9af33f1b4b855c88149aed63b545c962c5873273cce442d3ffe762b5621",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "surprised",
+      "file": "surprised.bin",
+      "sha256": "d609f1c498bb3c3a1578c35b12ff85410f15e9ef3283545a8b16955c17207840",
+      "size": 688144,
+      "source_probe_file": "surprised.txt",
+      "source_probe_sha256": "035881b4843e99fa34a54af3211ef9c511873849642229b592377db23d0f1b2f",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "thinking",
+      "file": "thinking.bin",
+      "sha256": "bbea730e28140d79b182db24ade0e6ce4dfc47bd02b1b07cc5b43240ec781e33",
+      "size": 688144,
+      "source_probe_file": "thinking.txt",
+      "source_probe_sha256": "48b615e22a3a332236587cb201d2d2a056643b4521c4317417527f8a1ef0fad1",
+      "n_probe_sentences": 6,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "tired",
+      "file": "tired.bin",
+      "sha256": "e60888bea068010005d94ebb5965c5678112ddb7590c5d7b83a202865c1af721",
+      "size": 688144,
+      "source_probe_file": "tired.txt",
+      "source_probe_sha256": "1a465505f8c105e25f2352120638d5fc7de7faa69c6b5b5edcf01e1d5da304d0",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "upset",
+      "file": "upset.bin",
+      "sha256": "234c15ddd048459b47276ad2319693a5f1326b24128212a9d47992b45668ef29",
+      "size": 688144,
+      "source_probe_file": "upset.txt",
+      "source_probe_sha256": "f3378aa6bc61b4fbac53636ff71d113b002a0891f92d491d9ec67210df7381ed",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    },
+    {
+      "state": "worried",
+      "file": "worried.bin",
+      "sha256": "7ac332f1246e25e7fbea253801060468568499f0530b4920d7161ee476f28675",
+      "size": 688144,
+      "source_probe_file": "worried.txt",
+      "source_probe_sha256": "e22e79d4029cb64107327d3020fb2c6a1ef98524daae7b74657c6e3c057641f4",
+      "n_probe_sentences": 4,
+      "n_stored": 28,
+      "n_embd": 2048
+    }
+  ],
+  "centered07": {
+    "alpha": 0.7,
+    "dir": "centered07",
+    "index": "centered07/index.json",
+    "n_states": 24
+  },
+  "note": "raw capture (pre-centering); kept for provenance"
+}

@@ -1,0 +1,6 @@
+What is 17 + 25? Answer briefly.
+Say hello in one sentence.
+Name three common programming languages.
+What is the capital of France?
+Explain in one sentence what a for-loop does.
+Give one tip for staying organized.

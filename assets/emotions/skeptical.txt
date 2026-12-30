@@ -1,0 +1,10 @@
+# wordless probe sentences for the skeptical state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+She raised one eyebrow at the salesman and did not reach for her wallet.
+He read the headline twice and slowly put the newspaper down.
+She looked at the bridge in the photograph, then at the timbers, and folded her arms.
+He frowned at the price tag, turned the box over, and set it back on the shelf.
+She let him finish the promise, then asked who, exactly, had paid for it.
+He tilted his head and tapped the contract, pointing at the small print at the bottom.

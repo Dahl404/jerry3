@@ -1,0 +1,10 @@
+# wordless probe sentences for the curious state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+She tilted her head at the locked box and reached for the small latch.
+He lifted the lid off the crate and leaned in to see what lay inside.
+She read the footnote, then the page before it, then the page before that.
+He asked the neighbor one question, and then a second, and then a third.
+She peered through the crack in the door, trying to make out the shape of the machine on the other side.
+He crouched down by the tracks in the mud and traced the print with one finger.

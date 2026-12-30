@@ -1,0 +1,10 @@
+# wordless probe sentences for the thinking state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+She stared at the ceiling for a long while, then reached for a pencil and began to sketch the outline of a plan.
+He set down his cup, rubbed his chin, and turned the same two options over again from the beginning.
+Halfway down the corridor she stopped, went back to the desk, and read the same page a third time.
+He held the two puzzle pieces in the air, turning each one, seeing where the edges might meet.
+She sat back, closed her laptop, and walked the length of the room with her eyes fixed on the floor.
+He wrote a number in the margin, crossed it out, and wrote another beneath it.

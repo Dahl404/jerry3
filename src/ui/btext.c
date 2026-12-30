@@ -1,0 +1,288 @@
+/* Jerry-3 UI — braille-subpixel text: 3x5 glyph table + dot plotting. */
+#include "btext.h"
+
+#include <string.h>
+
+/* 3x5 glyphs, row 0 (top) .. row 4 (baseline); row 5 = descender row
+   (drawn at the bottom of the 6-row glyph box, under the baseline).
+   Each row is 3 bits: bit 2 = left column, bit 0 = right column. */
+static const uint8_t FONT[95][6] = {
+    {0x00,0x00,0x00,0x00,0x00,0x00}, /* space */
+    {0x02,0x02,0x02,0x00,0x02,0x00}, /* ! */
+    {0x05,0x05,0x00,0x00,0x00,0x00}, /* " */
+    {0x05,0x07,0x05,0x07,0x05,0x00}, /* # */
+    {0x02,0x07,0x04,0x03,0x03,0x00}, /* $ */
+    {0x05,0x01,0x02,0x04,0x05,0x00}, /* % */
+    {0x06,0x05,0x06,0x05,0x03,0x00}, /* & */
+    {0x02,0x02,0x00,0x00,0x00,0x00}, /* ' */
+    {0x01,0x02,0x02,0x02,0x01,0x00}, /* ( */
+    {0x04,0x02,0x02,0x02,0x04,0x00}, /* ) */
+    {0x00,0x05,0x02,0x05,0x00,0x00}, /* * */
+    {0x00,0x02,0x07,0x02,0x00,0x00}, /* + */
+    {0x00,0x00,0x00,0x00,0x02,0x04}, /* , */
+    {0x00,0x00,0x07,0x00,0x00,0x00}, /* - */
+    {0x00,0x00,0x00,0x00,0x02,0x00}, /* . */
+    {0x01,0x01,0x02,0x04,0x04,0x00}, /* / */
+    {0x02,0x05,0x05,0x05,0x02,0x00}, /* 0 */
+    {0x02,0x06,0x02,0x02,0x07,0x00}, /* 1 */
+    {0x07,0x01,0x07,0x04,0x07,0x00}, /* 2 */
+    {0x07,0x01,0x03,0x01,0x07,0x00}, /* 3 */
+    {0x05,0x05,0x07,0x01,0x01,0x00}, /* 4 */
+    {0x07,0x04,0x07,0x01,0x07,0x00}, /* 5 */
+    {0x07,0x04,0x07,0x05,0x07,0x00}, /* 6 */
+    {0x07,0x01,0x01,0x02,0x02,0x00}, /* 7 */
+    {0x07,0x05,0x07,0x05,0x07,0x00}, /* 8 */
+    {0x07,0x05,0x07,0x01,0x07,0x00}, /* 9 */
+    {0x00,0x02,0x00,0x02,0x00,0x00}, /* : */
+    {0x00,0x02,0x00,0x02,0x04,0x00}, /* ; */
+    {0x01,0x02,0x04,0x02,0x01,0x00}, /* < */
+    {0x00,0x07,0x00,0x07,0x00,0x00}, /* = */
+    {0x04,0x02,0x01,0x02,0x04,0x00}, /* > */
+    {0x07,0x01,0x03,0x00,0x02,0x00}, /* ? */
+    {0x07,0x05,0x07,0x04,0x07,0x00}, /* @ */
+    {0x02,0x05,0x07,0x05,0x05,0x00}, /* A */
+    {0x06,0x05,0x06,0x05,0x06,0x00}, /* B */
+    {0x03,0x04,0x04,0x04,0x03,0x00}, /* C */
+    {0x06,0x05,0x05,0x05,0x06,0x00}, /* D */
+    {0x07,0x04,0x06,0x04,0x07,0x00}, /* E */
+    {0x07,0x04,0x06,0x04,0x04,0x00}, /* F */
+    {0x07,0x04,0x05,0x05,0x07,0x00}, /* G */
+    {0x05,0x05,0x07,0x05,0x05,0x00}, /* H */
+    {0x07,0x02,0x02,0x02,0x07,0x00}, /* I */
+    {0x01,0x01,0x01,0x05,0x02,0x00}, /* J */
+    {0x05,0x05,0x06,0x05,0x05,0x00}, /* K */
+    {0x04,0x04,0x04,0x04,0x07,0x00}, /* L */
+    {0x05,0x07,0x07,0x05,0x05,0x00}, /* M */
+    {0x05,0x06,0x07,0x03,0x05,0x00}, /* N */
+    {0x07,0x05,0x05,0x05,0x07,0x00}, /* O */
+    {0x07,0x05,0x07,0x04,0x04,0x00}, /* P */
+    {0x07,0x05,0x05,0x07,0x01,0x00}, /* Q */
+    {0x06,0x05,0x06,0x05,0x05,0x00}, /* R */
+    {0x03,0x04,0x03,0x01,0x06,0x00}, /* S */
+    {0x07,0x02,0x02,0x02,0x02,0x00}, /* T */
+    {0x05,0x05,0x05,0x05,0x07,0x00}, /* U */
+    {0x05,0x05,0x05,0x05,0x02,0x00}, /* V */
+    {0x05,0x05,0x07,0x07,0x05,0x00}, /* W */
+    {0x05,0x05,0x02,0x05,0x05,0x00}, /* X */
+    {0x05,0x05,0x02,0x02,0x02,0x00}, /* Y */
+    {0x07,0x01,0x02,0x04,0x07,0x00}, /* Z */
+    {0x07,0x04,0x04,0x04,0x07,0x00}, /* [ */
+    {0x04,0x04,0x02,0x01,0x01,0x00}, /* \ */
+    {0x07,0x01,0x01,0x01,0x07,0x00}, /* ] */
+    {0x02,0x05,0x00,0x00,0x00,0x00}, /* ^ */
+    {0x00,0x00,0x00,0x00,0x07,0x00}, /* _ */
+    {0x04,0x02,0x00,0x00,0x00,0x00}, /* ` */
+    {0x00,0x00,0x03,0x05,0x03,0x00}, /* a */
+    {0x04,0x04,0x06,0x05,0x06,0x00}, /* b */
+    {0x00,0x00,0x03,0x04,0x03,0x00}, /* c */
+    {0x01,0x01,0x03,0x05,0x03,0x00}, /* d */
+    {0x00,0x00,0x06,0x07,0x06,0x00}, /* e */
+    {0x03,0x02,0x07,0x02,0x02,0x00}, /* f */
+    {0x00,0x03,0x05,0x03,0x01,0x06}, /* g */
+    {0x04,0x04,0x06,0x05,0x05,0x00}, /* h */
+    {0x02,0x00,0x02,0x02,0x02,0x00}, /* i */
+    {0x01,0x00,0x01,0x01,0x01,0x06}, /* j */
+    {0x04,0x04,0x05,0x06,0x05,0x00}, /* k */
+    {0x02,0x02,0x02,0x02,0x03,0x00}, /* l */
+    {0x00,0x00,0x07,0x07,0x05,0x00}, /* m */
+    {0x00,0x00,0x06,0x05,0x05,0x00}, /* n */
+    {0x00,0x00,0x07,0x05,0x07,0x00}, /* o */
+    {0x00,0x00,0x07,0x05,0x07,0x04}, /* p */
+    {0x00,0x00,0x03,0x05,0x03,0x01}, /* q */
+    {0x00,0x00,0x06,0x04,0x04,0x00}, /* r */
+    {0x00,0x00,0x03,0x06,0x03,0x00}, /* s */
+    {0x02,0x02,0x07,0x02,0x03,0x00}, /* t */
+    {0x00,0x00,0x05,0x05,0x07,0x00}, /* u */
+    {0x00,0x00,0x05,0x05,0x02,0x00}, /* v */
+    {0x00,0x00,0x05,0x07,0x07,0x00}, /* w */
+    {0x00,0x00,0x05,0x02,0x05,0x00}, /* x */
+    {0x00,0x00,0x05,0x05,0x03,0x01}, /* y */
+    {0x00,0x00,0x07,0x02,0x07,0x00}, /* z */
+    {0x01,0x02,0x04,0x02,0x01,0x00}, /* { */
+    {0x02,0x02,0x02,0x02,0x02,0x00}, /* | */
+    {0x04,0x02,0x01,0x02,0x04,0x00}, /* } */
+    {0x00,0x00,0x06,0x01,0x00,0x00}, /* ~ */
+};
+
+/* control-code glyphs */
+static const uint8_t GLYPH_BOX[6]    = {0x00,0x07,0x05,0x07,0x00,0x00};
+static const uint8_t GLYPH_CHECK[6]  = {0x00,0x01,0x02,0x04,0x00,0x00};
+static const uint8_t GLYPH_BULLET[6] = {0x00,0x00,0x02,0x02,0x00,0x00};
+static const uint8_t GLYPH_UNK[6]    = {0x07,0x05,0x05,0x05,0x07,0x00};
+
+static const uint8_t *glyph_for(int cp) {
+    if (cp >= 32 && cp < 127) return FONT[cp - 32];
+    switch (cp) {
+    case BTEXT_BOX:    return GLYPH_BOX;
+    case BTEXT_CHECK:  return GLYPH_CHECK;
+    case BTEXT_BULLET: return GLYPH_BULLET;
+    default:           return GLYPH_UNK;
+    }
+}
+
+void btext_surface(btext_surf_t *s, int x0, int y0, int w, int h,
+                   int cols, int rows) {
+    memset(s, 0, sizeof(*s));
+    s->x0 = x0; s->y0 = y0; s->w = w; s->h = h;
+    s->cols = cols; s->rows = rows;
+    if (cols < 1 || rows < 1 || w < 1 || h < 1) return;
+    /* one character cell is exactly 1/cols x 1/rows of the surface: the
+       text never reflows or changes size relative to the screen -- the
+       terminal size only changes how many dots the cell has. */
+    s->cw = (float)w / (float)cols;
+    s->ch = (float)h / (float)rows;
+    int kx = (int)(s->cw / 3.0f);
+    int ky = (int)(s->ch / 6.0f); /* 5 body rows + descender row */
+    s->k = kx < ky ? kx : ky;
+    if (s->k < 0) s->k = 0;
+}
+
+/* one glyph dot */
+static inline void plot(float *bright, unsigned char *mat, int sw, int sh,
+                        const btext_surf_t *s, int x, int y,
+                        unsigned char material, float lum) {
+    if (x < s->x0 || x >= s->x0 + s->w || y < s->y0 || y >= s->y0 + s->h) return;
+    if (x < 0 || x >= sw || y < 0 || y >= sh) return;
+    int i = y * sw + x;
+    bright[i] = lum;
+    mat[i] = material;
+}
+
+/* glyph source bit (col 0..2, row 0..5) */
+static inline int gbit(const uint8_t *g, int c, int r) {
+    if (c < 0 || c > 2 || r < 0 || r > 5) return 0;
+    return (g[r] >> (2 - c)) & 1;
+}
+
+/* cell (col,row) in framebuffer dots: [cx0,cx1) x [cy0,cy1) */
+static void cell_rect(const btext_surf_t *s, int col, int row,
+                      int *cx0, int *cy0, int *cw, int *chh) {
+    int x0 = (int)((float)col * s->cw);
+    int x1 = (int)((float)(col + 1) * s->cw + 0.5f);
+    int y0 = (int)((float)row * s->ch);
+    int y1 = (int)((float)(row + 1) * s->ch + 0.5f);
+    *cx0 = s->x0 + x0;
+    *cy0 = s->y0 + y0;
+    *cw = x1 - x0; if (*cw < 1) *cw = 1;
+    *chh = y1 - y0; if (*chh < 1) *chh = 1;
+}
+
+static void glyph_plot(float *bright, unsigned char *mat, int sw, int sh,
+                       const btext_surf_t *s, int col, int row,
+                       const uint8_t *g, unsigned char material, float lum) {
+    int cx0, cy0, cw, chh;
+    cell_rect(s, col, row, &cx0, &cy0, &cw, &chh);
+    if (s->k >= 1) {
+        int k = s->k;
+        int gw = 3 * k, gh = 6 * k;
+        int ox = cx0 + (cw - gw) / 2;
+        int oy = cy0 + (chh - gh) / 2;
+        if (ox < cx0) ox = cx0;
+        if (oy < cy0) oy = cy0;
+        for (int gy = 0; gy < 6; gy++) {
+            uint8_t bits = g[gy];
+            if (!bits) continue;
+            for (int gx = 0; gx < 3; gx++) {
+                if (!(bits & (1 << (2 - gx)))) continue;
+                for (int dy = 0; dy < k; dy++)
+                    for (int dx = 0; dx < k; dx++)
+                        plot(bright, mat, sw, sh, s,
+                             ox + gx * k + dx, oy + gy * k + dy, material, lum);
+            }
+        }
+        return;
+    }
+    /* Dense: the cell is smaller than the glyph bitmap. Bigger than the
+       glyph on an axis -> nearest neighbour (repeated columns/rows);
+       smaller -> OR-downsample. The 5 body rows map onto the cell rows,
+       the descender row only gets dots when the cell is taller than 5.
+       Reads as small print from across the room; zooming the terminal
+       out raises the dots per character until it is legible again. */
+    int six = chh >= 6;
+    for (int dy = 0; dy < chh; dy++) {
+        int r0, r1;
+        if (six) { r0 = (dy * 6) / chh; r1 = r0 + 1; }
+        else { r0 = (dy * 5) / chh; r1 = ((dy + 1) * 5 + chh - 1) / chh; }
+        for (int dx = 0; dx < cw; dx++) {
+            int c0, c1;
+            if (cw >= 3) { c0 = (dx * 3) / cw; c1 = c0 + 1; }
+            else { c0 = (dx * 3) / cw; c1 = ((dx + 1) * 3 + cw - 1) / cw; }
+            int on = 0;
+            for (int r = r0; r < r1 && !on; r++)
+                for (int c = c0; c < c1; c++)
+                    if (gbit(g, c, r)) { on = 1; break; }
+            if (on) plot(bright, mat, sw, sh, s, cx0 + dx, cy0 + dy, material, lum);
+        }
+    }
+}
+
+void btext_char(float *bright, unsigned char *mat, int sw, int sh,
+                const btext_surf_t *s, int col, int row, int cp,
+                unsigned char material, float lum) {
+    if (!s || !s->cols || !s->rows) return;
+    if (col < 0 || col >= s->cols || row < 0 || row >= s->rows) return;
+    glyph_plot(bright, mat, sw, sh, s, col, row, glyph_for(cp), material, lum);
+}
+
+/* Decode one UTF-8 codepoint; advances *p. Non-ASCII -> '?' (one cell). */
+static int next_cp(const char **p) {
+    const unsigned char *q = (const unsigned char *)*p;
+    int c = q[0];
+    if (c < 0x80) { (*p)++; return c; }
+    int n = 1;
+    if ((c & 0xE0) == 0xC0) n = 2;
+    else if ((c & 0xF0) == 0xE0) n = 3;
+    else if ((c & 0xF8) == 0xF0) n = 4;
+    for (int i = 1; i < n; i++) {
+        if ((q[i] & 0xC0) != 0x80) { (*p)++; return '?'; }
+    }
+    *p += n;
+    return '?';
+}
+
+int btext_text(float *bright, unsigned char *mat, int sw, int sh,
+               const btext_surf_t *s, int col, int row,
+               const char *text, int max_cols,
+               unsigned char material, float lum) {
+    if (!s || !s->cols || !s->rows || !text || max_cols <= 0) return 0;
+    int n = 0;
+    const char *p = text;
+    while (*p && n < max_cols) {
+        int cp = next_cp(&p);
+        if (col + n >= s->cols) break;
+        if (row >= 0 && row < s->rows)
+            glyph_plot(bright, mat, sw, sh, s, col + n, row, glyph_for(cp),
+                       material, lum);
+        n++;
+    }
+    return n;
+}
+
+void btext_hrule(float *bright, unsigned char *mat, int sw, int sh,
+                 const btext_surf_t *s, int col0, int col1, int row,
+                 unsigned char material, float lum) {
+    if (!s || !s->cols || !s->rows) return;
+    if (row < 0 || row >= s->rows) return;
+    if (col0 < 0) col0 = 0;
+    if (col1 > s->cols) col1 = s->cols;
+    if (col1 <= col0) return;
+    int ax0, ay0, aw, ah;
+    cell_rect(s, col0, row, &ax0, &ay0, &aw, &ah);
+    int bx0, by0, bw, bh;
+    cell_rect(s, col1 - 1, row, &bx0, &by0, &bw, &bh);
+    int x0 = ax0, x1 = bx0 + bw - 1;
+    if (s->k >= 1) {
+        int k = s->k;
+        int gh = 6 * k;
+        int oy = ay0 + (ah - gh) / 2;
+        if (oy < ay0) oy = ay0;
+        int y0 = oy + 2 * k + (k - 1) / 2;
+        for (int dy = 0; dy < k; dy++)
+            for (int x = x0; x <= x1; x++)
+                plot(bright, mat, sw, sh, s, x, y0 + dy, material, lum);
+        return;
+    }
+    int y = ay0 + ah * 2 / 5;
+    for (int x = x0; x <= x1; x++)
+        plot(bright, mat, sw, sh, s, x, y, material, lum);
+}

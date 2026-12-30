@@ -1,0 +1,209 @@
+{
+  "format": "QMAPVEC1",
+  "kind": "emotions",
+  "basis": "centered07",
+  "basis_note": "diff = unitRMS(d_raw - 0.7*mean_d across the 24 states per layer); raw capture kept in raw/index.json; a/b rows are copies of the raw file's a/b",
+  "model": {
+    "name": "MiniCPM5-15B-A2.5B-Q3_gud-LCO",
+    "arch": "minicpm5_moe",
+    "n_layer": 28,
+    "n_embd": 2048,
+    "gguf_sha256_prefix": "eaf2ebe86871055a"
+  },
+  "states": [
+    "amused",
+    "apologetic",
+    "bored",
+    "calm",
+    "confused",
+    "content",
+    "curious",
+    "embarrassed",
+    "eureka",
+    "excited",
+    "focused",
+    "grateful",
+    "grumpy",
+    "hopeful",
+    "pleased",
+    "proud",
+    "relieved",
+    "scheming",
+    "skeptical",
+    "surprised",
+    "thinking",
+    "tired",
+    "upset",
+    "worried"
+  ],
+  "n_states": 24,
+  "dims": {
+    "n_layers": 28,
+    "n_embd": 2048,
+    "layers_captured": [
+      0,
+      27
+    ]
+  },
+  "probe_band": {
+    "first": 7,
+    "last": 25,
+    "convention": "pre_block_rms_norm"
+  },
+  "capture": {
+    "method": "last_token",
+    "framing": "raw probe sentence + model BOS (add_special), no chat template, fresh memory per sentence",
+    "contrast": "unitRMS(mean_state - mean_neutral) per layer",
+    "neutral_file": "neutral.txt",
+    "neutral_sentences": 6,
+    "alpha_centered": null,
+    "axis_clean": false
+  },
+  "created_utc": "2026-12-26T03:23:15Z",
+  "files": [
+    {
+      "state": "amused",
+      "file": "amused.bin",
+      "sha256": "b74dcaa226e017946d7f304063c2802301e88ff603c95447126b7341e8f6956f",
+      "size": 688144
+    },
+    {
+      "state": "apologetic",
+      "file": "apologetic.bin",
+      "sha256": "472ea9e797a62d88f931224746cb2e6322e1d393c2a4a9d24607f895e78f31cc",
+      "size": 688144
+    },
+    {
+      "state": "bored",
+      "file": "bored.bin",
+      "sha256": "3e8a58a3289c282190eb211520d389fe2ebbc9f26ef882a5a35185331d6e7b83",
+      "size": 688144
+    },
+    {
+      "state": "calm",
+      "file": "calm.bin",
+      "sha256": "c5856cdcf60bb1a03722b636d13c7b70293b31b8c526e141680f8b484f4cd5b7",
+      "size": 688144
+    },
+    {
+      "state": "confused",
+      "file": "confused.bin",
+      "sha256": "7dabfcb7302e347355ddf8f612794806531bf4076862bbb5464ab942281bc8a0",
+      "size": 688144
+    },
+    {
+      "state": "content",
+      "file": "content.bin",
+      "sha256": "5fb1c1bb4433172097ee1b5e5f4da429da03efd38cc4c27e8a5a70e7630edd15",
+      "size": 688144
+    },
+    {
+      "state": "curious",
+      "file": "curious.bin",
+      "sha256": "ccfdee2fe3f0557c321c8059bf264b21a069d7e79ed282fc7484e845987541b7",
+      "size": 688144
+    },
+    {
+      "state": "embarrassed",
+      "file": "embarrassed.bin",
+      "sha256": "0e5dce79c364296fbc3d038cb15188fc7204a79911be68ad1efa351d32cfee99",
+      "size": 688144
+    },
+    {
+      "state": "eureka",
+      "file": "eureka.bin",
+      "sha256": "35963a6b51d5f6c714487fd792027b836f8fa604186ebfe0eb2969ea95abf2fc",
+      "size": 688144
+    },
+    {
+      "state": "excited",
+      "file": "excited.bin",
+      "sha256": "d7e15d79550cf93245ca0e75e2e6b2f9b5ac320b81f316676f257e4d035d0091",
+      "size": 688144
+    },
+    {
+      "state": "focused",
+      "file": "focused.bin",
+      "sha256": "70f29112d1708091cf5813a3735a937d3b14be848a94cfb4ede435c23de8919c",
+      "size": 688144
+    },
+    {
+      "state": "grateful",
+      "file": "grateful.bin",
+      "sha256": "a724ebb7559d0cc2d672c7f6ae4d24b3f735aa7b58c99c1a89d609cd816240f9",
+      "size": 688144
+    },
+    {
+      "state": "grumpy",
+      "file": "grumpy.bin",
+      "sha256": "d62503bc543848393d6cb94fdf4c013d0037a99c0a32945a5bfe7e099888ceda",
+      "size": 688144
+    },
+    {
+      "state": "hopeful",
+      "file": "hopeful.bin",
+      "sha256": "07b9c5a0e1a4060db85284def7369844f42d5bb1e081b64a6855943283a8b681",
+      "size": 688144
+    },
+    {
+      "state": "pleased",
+      "file": "pleased.bin",
+      "sha256": "a6b49427be5bedbd668df76b142e2a0308279c7036c965e15c3dd875f567ebb6",
+      "size": 688144
+    },
+    {
+      "state": "proud",
+      "file": "proud.bin",
+      "sha256": "4aac86b3e0068a994a30fd22fb9c46fb61e0a5062a48d517409a5811dad101c4",
+      "size": 688144
+    },
+    {
+      "state": "relieved",
+      "file": "relieved.bin",
+      "sha256": "282526da862ba0fb4f858132e424065086b18f55fa36f60932b380b2d2ce9a9a",
+      "size": 688144
+    },
+    {
+      "state": "scheming",
+      "file": "scheming.bin",
+      "sha256": "b0634291e45920c99c6933e69c8193c4723d234dc6e7dc455d90f03a7055389e",
+      "size": 688144
+    },
+    {
+      "state": "skeptical",
+      "file": "skeptical.bin",
+      "sha256": "a615408aa8be6b8673cfd7ce536fd9b58e2ccfa2931373ea6889ee014f188b40",
+      "size": 688144
+    },
+    {
+      "state": "surprised",
+      "file": "surprised.bin",
+      "sha256": "c2e3c9d4cb529f05ae47ad2c3c8757b0c40f886081498ec9a8a8622d6aa60c78",
+      "size": 688144
+    },
+    {
+      "state": "thinking",
+      "file": "thinking.bin",
+      "sha256": "c38eb452a167d4fece84e32c7540ee6a5739c9871dff30b4db62da62529e135b",
+      "size": 688144
+    },
+    {
+      "state": "tired",
+      "file": "tired.bin",
+      "sha256": "2822b026f786dcf359837e06f563781afe5e2eaf125711ca38b6e80abcbe8dd8",
+      "size": 688144
+    },
+    {
+      "state": "upset",
+      "file": "upset.bin",
+      "sha256": "b78cdd10248775729210429a21b43f624c8d44fef944d4ed82bb7eb7a94dc54c",
+      "size": 688144
+    },
+    {
+      "state": "worried",
+      "file": "worried.bin",
+      "sha256": "d0fd93fdfd9335eed293c104855b1a3dc1b74878dbdd1d2d87885edc21a9ea88",
+      "size": 688144
+    }
+  ]
+}

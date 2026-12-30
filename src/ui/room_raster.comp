@@ -1,0 +1,98 @@
+#version 450
+/* Jerry room+hands braille rasterizer (Adreno Vulkan compute).
+   One invocation per terminal cell; loops the projected triangle
+   soup (static room + live hands), depth-tests its 2x4 braille
+   subpixels, applies Bayer dither, and
+   writes bits | (colour_pair << 8). Mirrors tri()/blit_braille()
+   in room3d.c exactly so GPU and CPU frames match. TTT only runs
+   at sleep, so the GPU is free for this during the day. */
+layout(local_size_x = 64) in;
+
+struct Tri { vec4 a, b, c, d; }; /* a/b/c: x,y,1/z,bright/z  d: mat,area,0,0 */
+layout(std430, binding = 0) readonly buffer Room  { Tri tris[]; } room;
+layout(std430, binding = 1) readonly buffer Hands { Tri tris[]; } hands;
+layout(std430, binding = 2) writeonly buffer Out  { uint cells[]; } outb;
+layout(push_constant) uniform Push {
+    int rw, rh, nroom, nhand;
+    float ocx, ocy, orx, ory; /* blended oval fade, subpixel coords */
+} pc;
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= uint(pc.rw * pc.rh)) return;
+    int cx = int(idx) % pc.rw;
+    int cy = int(idx) / pc.rw;
+
+    float depth[8];
+    float bright[8];
+    uint mat[8];
+    for (int s = 0; s < 8; s++) { depth[s] = 1e9; bright[s] = 0.0; mat[s] = 0u; }
+
+    for (int pass = 0; pass < 2; pass++) {
+        int n = pass == 0 ? pc.nroom : pc.nhand;
+        for (int i = 0; i < n; i++) {
+            Tri t = pass == 0 ? room.tris[i] : hands.tris[i];
+            float area = t.d.y;
+            if (abs(area) < 0.01) continue;
+            /* bbox reject against this cell's subpixel rect */
+            float minx = min(t.a.x, min(t.b.x, t.c.x));
+            float maxx = max(t.a.x, max(t.b.x, t.c.x));
+            float miny = min(t.a.y, min(t.b.y, t.c.y));
+            float maxy = max(t.a.y, max(t.b.y, t.c.y));
+            if (maxx < float(cx * 2) || minx > float(cx * 2 + 1) ||
+                maxy < float(cy * 4) || miny > float(cy * 4 + 3)) continue;
+            for (int s = 0; s < 8; s++) {
+                float px = float(cx * 2 + (s & 1)) + 0.5;
+                float py = float(cy * 4 + (s >> 1)) + 0.5;
+                float w0 = ((t.b.x - px) * (t.c.y - py) - (t.b.y - py) * (t.c.x - px)) / area;
+                float w1 = ((t.c.x - px) * (t.a.y - py) - (t.c.y - py) * (t.a.x - px)) / area;
+                float w2 = 1.0 - w0 - w1;
+                if (w0 < -0.001 || w1 < -0.001 || w2 < -0.001) continue;
+                float iz = w0 * t.a.z + w1 * t.b.z + w2 * t.c.z;
+                float z = 1.0 / iz;
+                if (z < depth[s]) {
+                    depth[s] = z;
+                    bright[s] = (w0 * t.a.w + w1 * t.b.w + w2 * t.c.w) * z;
+                    mat[s] = uint(t.d.x);
+                }
+            }
+        }
+    }
+
+    const float bayer[16] = float[](0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5);
+    const uint bit[8] = uint[](0x01u,0x08u,0x02u,0x10u,0x04u,0x20u,0x40u,0x80u);
+    uint bits = 0u;
+    float best = -1.0;
+    float sum = 0.0;
+    int nlit = 0;
+    uint bestmat = 0u;
+    for (int s = 0; s < 8; s++) {
+        if (depth[s] > 1e8) continue;
+        int sx = cx * 2 + (s & 1);
+        int sy = cy * 4 + (s >> 1);
+        float b = bright[s];
+        /* blended oval fade around the face, following Jerry:
+           near-dark at face centre (original face contrast),
+           full room at the oval edge. Same formula as CPU. */
+        if (pc.orx > 0.0 && mat[s] != 12u) { /* M_GLOW book exempt */
+            float nx = (float(sx) - pc.ocx) / pc.orx;
+            float ny = (float(sy) - pc.ocy) / pc.ory;
+            float d = nx * nx + ny * ny;
+            if (d < 1.0) {
+                float t = sqrt(d);
+                float sm = t * t * (3.0 - 2.0 * t);
+                b *= 0.02 + 0.98 * sm * sm;
+            }
+        }
+        float th = (bayer[(sy % 4) * 4 + (sx % 4)] + 0.5) / 16.0;
+        if (b > th * 0.68) bits |= bit[s]; /* mirrors CPU tone clamp */
+        if (b > best) { best = b; bestmat = mat[s]; }
+        sum += b; nlit++;
+    }
+    if (bits == 0u) { outb.cells[idx] = 0u; return; }
+    float mean = nlit > 0 ? sum / float(nlit) : best; /* mean, not hottest subpixel */
+    int lvl = int(mean * 11.99);
+    lvl = clamp(lvl, 0, 11);
+    uint pair = 96u + bestmat * 12u + uint(lvl); /* ROOM_PAIR_BASE + mat*LEVELS */
+    outb.cells[idx] = bits | (pair << 8);
+}

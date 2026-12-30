@@ -1,0 +1,10 @@
+# neutral baseline for contrastive capture
+# one sentence per line; 6 mundane sentences
+# reused from the legacy probe pool (neutral.txt); sentences unchanged
+
+The table in the kitchen was set with plates and cups for breakfast.
+She walked down the street and noticed the trees along the sidewalk.
+The book lay open on the desk, next to a lamp and a pen.
+He looked out the window at the cars passing by on the road.
+The garden had flowers, vegetables, and a small wooden bench.
+The office was quiet, with papers stacked neatly on the shelf.

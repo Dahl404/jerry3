@@ -1,0 +1,10 @@
+# wordless probe sentences for the focused state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+She kept her eyes on the needle, the thread steady, the room around her gone quiet and distant.
+He typed without looking at the keys, the cursor moving to the end of the line and on to the next.
+She ignored the ringing phone, her pen moving across the page at the same even pace.
+Nothing outside the screen registered as he worked through the last passage, line by line.
+She leaned in close to the circuit board, the soldering iron steady in her hand, the rest of the shop out of frame.
+He did not look up until the final column added up right.

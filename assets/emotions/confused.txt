@@ -1,0 +1,10 @@
+# wordless probe sentences for the confused state
+# one sentence per line; captured last-token vs neutral
+# new for Jerry-3 (W12); the state name never appears in a sentence
+
+She read the same sentence three times and still could not say what it meant.
+He turned the page over, looking for the rest of the instructions, finding only blank space.
+She stopped in the middle of the road, staring at the two signs pointing opposite ways.
+He frowned at the diagram, turned it sideways, and still nothing matched up.
+She set down the phone, half-sure she had repeated the address back wrong.
+He looked at the pieces on the table, then at the box, then back at the pieces.

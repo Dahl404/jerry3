@@ -205,6 +205,44 @@ after each chunk, so it is resumable and idempotent. `JERRY3_SLEEP_FLUSH_PARTIAL
 flushes a trailing partial chunk. This is the "neocortex" path: repeated
 experience ends up in the register's fast weights instead of in the prompt.
 
+### 3.4 TTT on documents / datasets — `agent_ttt_corpus_consolidate`
+
+`jerry3 ttt -m <gguf> --corpus <path>` (or `sleep --corpus`, `--corpus` is
+repeatable) runs the *same* gated 256-token TTT chunk pipeline, checkpointing,
+watermark and register neocortex update as sleep, but its input is arbitrary
+corpus files instead of the session log:
+
+```sh
+./jerry3 ttt -m model.gguf --corpus ~/docs/plan.md --corpus data.jsonl
+JERRY3_CLS_TTT_GATE=0 ./jerry3 ttt -m model.gguf --corpus ~/datasets/sft/   # train every chunk
+```
+
+Collection (`sleep_collect_corpus`): a directory is walked recursively
+(dotfiles and binaries skipped by a NUL-byte sniff, entries sorted), a file is
+taken as-is. Formats:
+
+| input | handling |
+|---|---|
+| `.jsonl` / `.ndjson` | one record per line, parsed into role text (`sleep_jsonl_record`): session-log `{type, content}`, plus `{prompt, completion}`, `{instruction, input, output}`, `{question, answer}`, `{text}` and `{messages: [{role, content}]}` |
+| `.json` | one record or an array of records (≤ 48 MiB; skipped on resume when the file length matches the watermark) |
+| anything else (`.txt`, `.md`, code, …) | plain text, fed verbatim |
+
+Record shapes are flattened to `role: content\n` lines before chunking
+(`user`/`assistant`/`tool`/`doc`), so a dataset and a document land in the same
+TTT chunker. Resume is the sleep watermark (`$JERRY3_SLEEP_WATERMARK`, keyed by
+absolute path) with per-chunk offsets for text/JSONL; a re-run with the same
+watermark is idempotent. Running again from scratch (another epoch) means
+pointing `JERRY3_SLEEP_WATERMARK` at a new file and/or deleting it. If the
+session dir has no register yet, the first chunk bootstraps one with a plain
+`memory_ingest` (no TTT) so the neocortex plan exists. The register lives in
+the session dir (`--session-dir`), so the adapters trained here are the ones
+the agent attaches on its next turn; the hippocampus is only touched by that
+bootstrap ingest. Knobs: `JERRY3_CLS_TTT_GATE=0` disables the habituation gate
+(trains even low-novelty chunks), `JERRY3_CLS_TTT_CHUNK_TOKENS`,
+`JERRY3_CLS_TTT_LR`, `JERRY3_SLEEP_FLUSH_PARTIAL=1` for the trailing partial
+chunk. Cost is the dual NPU-forward / GPU-backward pass per chunk — roughly
+90 s per 256-token chunk for a 24-layer 1B model on Adreno in the smoke test.
+
 ---
 
 ## 4. Memory — working window + CLS-v2 register

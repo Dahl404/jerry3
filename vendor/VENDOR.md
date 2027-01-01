@@ -58,6 +58,124 @@ this repository). No model/arch file is touched by them.
   row-fused dequantize, OpenMP host parallelism, buffer reuse, per-stage timing
   in `llama_clsv2_gputtt_stats`)
 
+### LES 2.0 update (ported from llama.cpp-omni)
+
+Ported 2027-01-02 from upstream `tc-mb/llama.cpp-omni` master (`dd762b1`), in
+place in this tree. Upstream commits: `2a86c8c` (prune table scaffold),
+`5a3e3ec` (per-layer prefill prune), `c12682f`, `e4488f3` (in-engine profile
+registry). Reference clone kept outside the repo.
+
+- `src/les2/{les2.h,les2.cpp,les2-series.h,minicpm-o.cpp,minicpm5.cpp}` — the
+  compiled-in profile registry (series -> model -> preset). Model match is by
+  name alias (lowercased, alphanumerics only) **and** structural fingerprint
+  (arch, n_layer, n_embd, n_expert, n_expert_used), so a preset cannot apply to
+  a different model. Selection precedence: `llama_model_params.les2_profile` /
+  `LLAMA_LES2_PROFILE` > GGUF `les2.profile` > legacy GGUF prune tables >
+  registry default > model default. See `docs/les/les2-config.md`.
+- `src/llama-arch.{cpp,h}`, `src/llama-hparams.h`, `src/llama-model.cpp`,
+  `src/llama-model-saver.cpp` — per-layer MoE top-k budgets:
+  `{arch}.moe_expert_prun` (decode) and `{arch}.moe_expert_prun_prefill`
+  (prefill), independent tables. `llama_model_params.les2_profile` added.
+- `src/llama-graph.{h,cpp}` — `llm_graph_context::moe_n_expert_used()` applies
+  the decode/prefill table to `build_moe_ffn` top-k and the aggregation loop,
+  with env overrides `LLAMA_MOE_PREFILL_TOPK[_LAYERS]`,
+  `LLAMA_MOE_DECODE_TOPK[_LAYERS]`. The two j3 hooks and the slot split path
+  are untouched.
+- `src/llama-moe-slot.{cpp,h}` — `llama_moe_decode_k()` (same budget used by
+  the graph) and lookahead prediction truncation to the decode k.
+- `src/les2/minicpm5.cpp` — MiniCPM5 series entry for this project's model:
+  fingerprint `minicpm5_moe` / 28 layers / 2048 embd / 160 experts / 16 used,
+  presets `off`, `d-k*`, `p-k*`, `d-k*+p-k*` (uniform per-layer budgets; mean
+  top-k in the id per the format spec). Default preset is `off` — select one
+  with `LLAMA_LES2_PROFILE=<preset>` or `minicpm5/15b-a2.5b/<preset>`.
+- `tools/moe/{set_topk.py,moe_prune_cfg.py,prune_experts.py}` — upstream table
+  writers / expert-pool pruning tools (not built by cmake).
+
+#### LES 2.0 runtime port: prefill prefetch + prefill-resident decode window
+
+Also ported from upstream (2027-01-03): `9549eee` (slot runtime prefill
+prefetch, I/O thread pool, prefill read ordering) and `3af26ee` (prefill-resident
+decode window + routing cache policies), merged onto this fork's custom slot
+runtime. Both features are **quality-neutral** (they change where expert bytes
+come from / when they are read, never which experts run).
+
+- Prefill prefetch: `map_prefill()` / `prefetch_next()` / `fence_prefill()` /
+  `rank_prefill_experts()` in `src/llama-moe-slot.cpp`; during prefill the graph
+  emits a per-layer routing prediction (from the previous block's ffn norm) and
+  the runtime reads the predicted experts for layer L+1 into the free slots of
+  the prefill bank while layer L computes. Reads are ordered by file offset
+  (`order_prefill_reads`). Gated by `LLAMA_MOE_PREFETCH_PREDICT` (default on) and
+  `LLAMA_MOE_PREFETCH_WIDTH_ALIGN` (default on); active only with a decode
+  window, shared bank (`pf_k < 2`), and a single context (`window_users->exclusive`).
+- Prefill-resident decode window: `configure_window_reuse()` /
+  `promote_prefill_to_window()` / `window_users` / `copy_slot`; after a prefill
+  layer, up to `moe_prefill_resident` used experts are copied from the prefill
+  bank into that layer's decode window, and later prefill passes copy resident
+  experts straight from the decode window instead of re-reading disk
+  (`pending_install.window_slot`, `wincopy`). Exposed as
+  `--moe-prefill-resident N` / `LLAMA_MOE_PREFILL_RESIDENT=N` (Jerry-3 default
+  `-1` = auto = promote up to the decode-window size; 0 = off). Plumbed through
+  `src/llm_jerry.{c,h}`, `src/main.c`, `src/agent_cli.c`, `src/agent.c`,
+  `src/ui_cli.c`.
+- `src/models/minicpm5-moe.cpp` — prefill prediction wiring equivalent to
+  upstream's qwen35moe change: `routing_prediction_width(ubatch.n_tokens)` +
+  prefetch width aligned to the target layer's (possibly LES2-pruned) top-k.
+- `src/llama-graph.{h,cpp}` — `build_moe_ffn` takes both this fork's
+  `split_a_extra` (HTP shared-expert overlap) and upstream's `filter_decode`
+  (default false; only qwen35moe passes it); prefill split point from
+  `llama_moe_slot_runtime::prefill_split_point()` (off by default,
+  `LLAMA_MOE_PREFILL_SPLIT`, upstream notes concurrent GPU compute and CPU slot
+  writes race). Hit-first `inv_perm` decode path kept.
+- `src/llama-kv-cache.{cpp,h}`, `src/llama-kv-cells.h` — upstream routing cache
+  policies from `3af26ee` (merged as-is).
+- `tests/test-moe-slot-window.cpp`, `tools/moe/{bench_read_bw.py,test_experts.py}`
+  — upstream files carried along (not built by Jerry-3's cmake).
+- `src/models/qwen35moe.cpp` — upstream `3af26ee` refactor merged for parity
+  (LES2 stale/filter/fold switches are env-gated and default off; they are
+  lossy and not used by `minicpm5_moe`).
+
+Bugfix in the port (Jerry-3 fork only): the Hexagon tiled backend pads each
+expert slot to whole 32x32 tiles, so a slot's byte stride is the binding's
+`tiled_slice_bytes` (524288 per family here), **not** the GGUF flat
+`bytes_per_expert` (450560). Upstream's promote/copy loops used
+`entry->bytes_per_expert` for both stride and length, which silently copied
+wrong bytes into the decode window on this backend (greedy output diverged once
+the window got promoted entries). Both `promote_prefill_to_window()` and the
+`window_slot` copy path in `install_packed_wave()` now use
+`binding_slot_bytes()` (`tiled_slice_bytes` when non-zero, else
+`bytes_per_expert`) and reject mismatched source/dest slot layouts.
+
+Verified: greedy output of the 463-token benchmark prompt is byte-identical
+across `LLAMA_MOE_PREFILL_RESIDENT=0/8/12/16`, `LLAMA_MOE_PREFETCH_PREDICT=0/1`,
+and defaults. 463-tok prefill + 64-tok decode medians of 3 (profile `off`,
+HTP0): default pp 196.1 tok/s / 120.7 ms per decode token; prefill-prefetch off
+pp 181.2; prefill-resident off pp 194.3. Agent long-document run
+(`docs/ARCHITECTURE.md`): prefill experts served from decode-window copies
+19.7% + slot prefetch 6.6%.
+
+Not ported: the external output-head context (`939958a`), and qwen35moe-specific
+stale/filter/fold decode switches are present but off by default (lossy).
+
+### Jerry-3 bugfix: HTP logits readback race
+
+`src/llama-context.cpp` `logits_store_fp16()` replaced upstream's
+`ggml_backend_tensor_get_async()` (which flushes the HTP session) with a plain
+`ggml_backend_tensor_get()`; the Hexagon backend's synchronous `get_tensor`
+did not wait for the DSP (`set_tensor` did). The logits tensor could be read
+back while the output-head matmul was still running, occasionally copying a
+half-written vocab row (corrupted greedy token / repetition loop, ~10-30 % of
+runs, more likely under memory pressure). Two fixes, both in this tree:
+
+- `logits_store_fp16()` calls `ggml_backend_synchronize(backend)` before the
+  first chunk read.
+- `ggml_backend_hexagon_buffer_get_tensor()` calls `sess->flush_sync()` before
+  reading (mirrors `set_tensor`), so any synchronous read of an HTP tensor sees
+  completed device writes.
+
+Verified against a clean checkout of `Dahl404/jerry3@53b8306` (which shows the
+same flake on its own), 24/24 clean runs under memory pressure after the fix,
+logits bit-identical to the pre-fix good path.
+
 ### Ownership boundary
 
 `vendor/llama.cpp-omni/` is the fork as delivered. Jerry-3's own code (`src/`)

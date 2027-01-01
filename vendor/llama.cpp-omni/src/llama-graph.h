@@ -963,6 +963,9 @@ struct llm_graph_context {
        llm_ffn_gate_type   type_gate,
                      int   il) const;
 
+    // per-layer MoE top-k from model metadata, decode only
+    int64_t moe_n_expert_used(int il, int64_t n_default) const;
+
     // build MoE FFN without bias tensors
     ggml_tensor * build_moe_ffn(
              ggml_tensor * cur,
@@ -983,7 +986,7 @@ struct llm_graph_context {
              ggml_tensor * up_exps_s = nullptr,
              ggml_tensor * gate_exps_s = nullptr,
              ggml_tensor * down_exps_s = nullptr,
-             ggml_tensor * split_a_extra = nullptr) const;
+             ggml_tensor * split_a_extra = nullptr, bool filter_decode = false) const;
 
     ggml_tensor * build_moe_ffn(
              ggml_tensor * cur,
@@ -1009,7 +1012,7 @@ struct llm_graph_context {
              ggml_tensor * up_exps_s = nullptr,
              ggml_tensor * gate_exps_s = nullptr,
              ggml_tensor * down_exps_s = nullptr,
-             ggml_tensor * split_a_extra = nullptr) const;
+             ggml_tensor * split_a_extra = nullptr, bool filter_decode = false) const;
 
     //
     // inputs

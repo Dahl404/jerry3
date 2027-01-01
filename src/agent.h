@@ -33,6 +33,7 @@ typedef struct {
     int32_t moe_slot_bank;
     int32_t moe_decode_window;
     int32_t moe_prefetch_k;
+    int32_t moe_prefill_resident;
     int max_steps;                /* tool-loop iterations (<=0 = unlimited)           */
     bool enable_thinking;         /* template enable_thinking variable                */
     bool verbose;                 /* verbose harness logs to stderr                   */
@@ -146,6 +147,21 @@ bool agent_cancel_requested(const agent_ctx_t * ctx);
  * (NULL -> default). Returns 0 on success. */
 int agent_sleep_consolidate(agent_ctx_t * ctx, const char * session_dir,
                             const char * session_file, char * err, size_t err_size);
+
+/* TTT corpus consolidation: same gated 256-token TTT chunk pipeline and
+ * resumable watermark as sleep, but over arbitrary documents/datasets instead
+ * of the session log. Each path may be a file or a directory (walked
+ * recursively, dotfiles skipped, binary files skipped):
+ *   .jsonl/.ndjson  one JSON record per line; session-log {type, content}
+ *                   plus {prompt, completion}, {instruction, input, output},
+ *                   {question, answer}, {text} and {messages:[...]} shapes
+ *   .json            one record or an array of records (<= 48 MiB)
+ *   anything else    plain text, fed verbatim (documents, plans, notes)
+ * Chunks that are not novel enough are skipped by the habituation gate unless
+ * JERRY3_CLS_TTT_GATE=0. Returns 0 on success. */
+int agent_ttt_corpus_consolidate(agent_ctx_t * ctx,
+                                 const char * const * paths, size_t n_paths,
+                                 char * err, size_t err_size);
 
 /* CLI entry (`jerry3 agent ...`); provided by agent_cli.c. */
 int agent_cli_main(int argc, char ** argv, const char * npu_libs_dir);

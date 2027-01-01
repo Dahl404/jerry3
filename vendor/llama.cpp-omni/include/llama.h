@@ -326,10 +326,29 @@ extern "C" {
         int32_t moe_decode_window;    // 0 = off, -1 = auto (RAM-aware, capped at 64), >0 = slots/layer
         int32_t moe_prefetch_k;       // -1 = env/default, 0 = off, >0 = lookahead prefetch depth
 
+        // Resident expert slots **per layer** that survive between steps and between units.
+        // The slot bank is a working set that is cleared whenever the prefill layout aliases
+        // layers onto the same bytes; this window gives every layer its own storage, so an
+        // expert read for one unit is still there for the next one. Zero = off.
+        //
+        // Costs `moe_decode_window * MoE layers * expert size` bytes of RAM. Duplex
+        // workloads re-select ~70% of the previous unit's experts, so a small window
+        // (8-12 on this model) already removes ~40% of the prefill read traffic.
+
+        // How many of the experts a prefill just used are copied back into each layer's
+        // resident window (0 = off, and the value is clamped to `moe_decode_window`).
+        // The copy source is the freshly filled prefill slot, so this trades a fixed
+        // amount of memcpy per frame for not re-reading the same experts next frame.
+        int32_t moe_prefill_resident;
+
         // Use the trained expert predictor in the model file to decide what to prefetch,
         // instead of asking each block's own router. Needs --moe-slot-bank, and the file
         // must carry the predictor. Only affects prefetch, never the output.
         bool moe_expert_predictor;
+
+        // LES 2.0 profile selector: NULL uses the engine registry default / GGUF metadata.
+        // Accepted forms: "off", "<preset>", "<series>/<model>", "<series>/<model>/<preset>".
+        const char * les2_profile;
 
         // Keep the booleans together to avoid misalignment during copy-by-value.
         bool vocab_only;      // only load the vocabulary, no weights

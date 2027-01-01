@@ -19,6 +19,7 @@ static void agent_usage(FILE * f) {
         "  jerry3 agent -m <model.gguf> -p <prompt> [options]     one-shot tool loop\n"
         "  jerry3 agent -m <model.gguf> --interactive [options]   line-based REPL\n"
         "  jerry3 sleep -m <model.gguf> [options]                 overnight TTT consolidation\n"
+        "  jerry3 ttt -m <model.gguf> --corpus <path> [options]   TTT on documents/datasets\n"
         "  jerry3 agent -m <model.gguf> --sleep [options]         same\n"
         "\n"
         "Options:\n"
@@ -31,9 +32,17 @@ static void agent_usage(FILE * f) {
         "  -c <n_ctx>             main KV cells (default hippo budget + decode reserve = 4096+2048,\n"
         "                         $JERRY3_HIPPO_NATIVE_BUDGET / $JERRY3_DECODE_RESERVE / $JERRY3_N_CTX)\n"
         "  --sleep                replay session logs through gated TTT, checkpoint per chunk\n"
+        "  --corpus <path>        TTT-train on documents/datasets instead of the session log\n"
+        "                         (repeatable; file or directory, .jsonl/.json/text).\n"
+        "                         Resumable via the sleep watermark; gate/chunk/lr knobs:\n"
+        "                         JERRY3_CLS_TTT_GATE=0 trains every chunk,\n"
+        "                         JERRY3_CLS_TTT_CHUNK_TOKENS, JERRY3_CLS_TTT_LR,\n"
+        "                         JERRY3_SLEEP_FLUSH_PARTIAL=1, JERRY3_SLEEP_WATERMARK\n"
         "  --moe-slot-bank <n>    routed-expert slot bank (-1 auto from GGUF, default)\n"
         "  --moe-decode-window <n> per-layer decode window (-1 auto, default)\n"
         "  --moe-prefetch-k <n>   lookahead prefetch depth (-1 llama default)\n"
+        "  --moe-prefill-resident <n> experts/layer copied from prefill into decode window\n"
+        "                         (-1 auto default, 0 off, >0 explicit)\n"
         "  --system <text>        system prompt text\n"
         "  --system-file <path>   read system prompt from file\n"
         "                         (else $JERRY3_SYSTEM_PROMPT / $JERRY3_SYSTEM_FILE;\n"
@@ -206,12 +215,14 @@ int agent_cli_main(int argc, char ** argv, const char * npu_libs_dir) {
     { const char * e = getenv("JERRY3_N_CTX");
       if (e && *e) { long v = strtol(e, NULL, 10); if (v >= 32) cfg.n_ctx = (uint32_t) v; } }
     cfg.sleep_mode = (argc > 0 && argv[0] &&
-        (strcmp(argv[0], "sleep") == 0 || strcmp(argv[0], "--sleep") == 0));
+        (strcmp(argv[0], "sleep") == 0 || strcmp(argv[0], "ttt") == 0 ||
+         strcmp(argv[0], "--sleep") == 0));
     cfg.n_predict = 0; /* unlimited */
     cfg.threads = 1;
     cfg.moe_slot_bank = -1;
     cfg.moe_decode_window = -1;
     cfg.moe_prefetch_k = -1;
+    cfg.moe_prefill_resident = -1;
     cfg.max_steps = 0; /* unlimited */
     cfg.enable_thinking = true;
     cfg.cls_memory = true;
@@ -220,6 +231,8 @@ int agent_cli_main(int argc, char ** argv, const char * npu_libs_dir) {
     const char * prompt = NULL;
     const char * system_text = NULL;
     const char * system_file = NULL;
+    const char * corpus_paths[64];
+    size_t n_corpus = 0;
     bool interactive = false;
     int homeostat_opt = -1;   /* -1 unset, 0 off, 1 on */
 
@@ -244,6 +257,18 @@ int agent_cli_main(int argc, char ** argv, const char * npu_libs_dir) {
         } else if (strcmp(a, "--interactive") == 0) {
             interactive = true;
         } else if (strcmp(a, "--sleep") == 0) {
+            cfg.sleep_mode = true;
+        } else if (strcmp(a, "--corpus") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "jerry3 agent: --corpus needs a path\n");
+                return 2;
+            }
+            if (n_corpus >= sizeof(corpus_paths) / sizeof(corpus_paths[0])) {
+                fprintf(stderr, "jerry3 agent: too many --corpus paths (max %zu)\n",
+                        sizeof(corpus_paths) / sizeof(corpus_paths[0]));
+                return 2;
+            }
+            corpus_paths[n_corpus++] = argv[i];
             cfg.sleep_mode = true;
         } else if (strcmp(a, "-n") == 0) {
             if (++i >= argc || !parse_i32(argv[i], &v) || v < 0) {
@@ -287,6 +312,12 @@ int agent_cli_main(int argc, char ** argv, const char * npu_libs_dir) {
                 return 2;
             }
             cfg.moe_prefetch_k = v;
+        } else if (strcmp(a, "--moe-prefill-resident") == 0) {
+            if (++i >= argc || !parse_i32(argv[i], &v)) {
+                fprintf(stderr, "jerry3 agent: --moe-prefill-resident needs an integer\n");
+                return 2;
+            }
+            cfg.moe_prefill_resident = v;
         } else if (strcmp(a, "--system") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "jerry3 agent: --system needs text\n");
@@ -430,9 +461,17 @@ int agent_cli_main(int argc, char ** argv, const char * npu_libs_dir) {
     int rc = 0;
     if (cfg.sleep_mode) {
         err[0] = '\0';
-        if (agent_sleep_consolidate(ctx, cfg.session_dir, cfg.session_file,
-                                    err, sizeof(err)) != 0) {
-            fprintf(stderr, "jerry3 sleep: %s\n", err[0] ? err : "failed");
+        int src_rc;
+        if (n_corpus > 0) {
+            src_rc = agent_ttt_corpus_consolidate(ctx, corpus_paths, n_corpus,
+                                                  err, sizeof(err));
+        } else {
+            src_rc = agent_sleep_consolidate(ctx, cfg.session_dir, cfg.session_file,
+                                             err, sizeof(err));
+        }
+        if (src_rc != 0) {
+            fprintf(stderr, "jerry3 %s: %s\n", n_corpus > 0 ? "ttt" : "sleep",
+                    err[0] ? err : "failed");
             rc = 1;
         }
     } else if (prompt) {

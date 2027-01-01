@@ -737,6 +737,13 @@ static void ggml_backend_hexagon_buffer_get_tensor(ggml_backend_buffer_t buffer,
     auto sess = sbuf->sess;
     const uint32_t flags = ggml_hexagon_tensor_get_flags(tensor);
 
+    // A synchronous get must see completed device writes: the DSP executes graphs
+    // asynchronously, so flush the session first (mirrors set_tensor).
+    sess->flush_sync();
+    if (sess->last_error > HTP_STATUS_OK) {
+        GGML_ABORT("ggml-hex: %s get-tensor failed : dsp-error %s\n", sess->c_name(), status_to_str(sess->last_error));
+    }
+
     HEX_VERBOSE("ggml-hex: %s get-tensor %s : data %p offset %zu size %zu usage %d flags 0x%x\n",
             sess->c_name(), tensor->name, data, offset, size, (int) buffer->usage, flags);
 

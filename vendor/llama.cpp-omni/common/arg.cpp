@@ -2267,6 +2267,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_env("LLAMA_ARG_DIO"));
     add_opt(common_arg(
+        {"--les2-profile"}, "SELECTOR",
+        "LES 2.0 decode profile: off, <preset>, <series>/<model>, or <series>/<model>/<preset> "
+        "(default: model registry, then GGUF metadata)",
+        [](common_params & params, const std::string & value) {
+            params.les2_profile = value;
+        }
+    ).set_env("LLAMA_LES2_PROFILE"));
+    add_opt(common_arg(
         {"--moe-slot-bank"}, "N",
         "number of resident routed expert slots per layer",
         [](common_params & params, int value) {
@@ -2301,6 +2309,17 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             params.moe_prefetch_k = value;
         }
     ).set_env("LLAMA_ARG_MOE_PREFETCH_K"));
+    add_opt(common_arg(
+        {"--moe-prefill-resident"}, "N",
+        "copy up to N experts per layer from a prefill into that layer's resident window, "
+        "so the next step does not read them again (needs --moe-decode-window; 0 = off)",
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("moe-prefill-resident must be >= 0");
+            }
+            params.moe_prefill_resident = value;
+        }
+    ).set_env("LLAMA_ARG_MOE_PREFILL_RESIDENT"));
     add_opt(common_arg(
         {"--moe-predictor"},
         "use the trained expert predictor in the model file for lookahead prefetch, instead of "

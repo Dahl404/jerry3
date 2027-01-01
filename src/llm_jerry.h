@@ -31,10 +31,13 @@ struct jerry_llm_options {
      * in its GGUF (llama_moe_experts_geometry_from_file):
      *   moe_slot_bank:     <0 = auto from GGUF geometry (n_expert), 0 = off, >0 explicit
      *   moe_decode_window: <0 = auto (RAM-aware), 0 = off, >0 = slots per layer
-     *   moe_prefetch_k:    <0 = llama default (env or 16), 0 = off, >0 = lookahead depth  */
+     *   moe_prefetch_k:    <0 = llama default (env or 16), 0 = off, >0 = lookahead depth
+     *   moe_prefill_resident: <0 = auto (promote up to decode-window size), 0 = off,
+     *                         >0 = max experts/layer copied from prefill into the window */
     int32_t moe_slot_bank;
     int32_t moe_decode_window;
     int32_t moe_prefetch_k;
+    int32_t moe_prefill_resident;
 
     /* W9 (G4) residual steering. steer_vec_path == NULL => steering off (bit-exact path).
      * steer_layers_lo/hi: inclusive J3 layer band (L = residual entering block L,

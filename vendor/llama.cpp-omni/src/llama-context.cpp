@@ -210,12 +210,24 @@ llama_context::llama_context(
     // n_ubatch * n_expert_used distinct experts at once. When the slot bank holds fewer slots
     // than experts they may not fit, and the slot runtime throws in the middle of the graph.
     // Cap n_ubatch at bank / n_expert_used. A bank that holds every expert needs no cap.
+    // Keep the conservative worst-case bound; raising the bank removes the cap entirely.
     if (model.moe_slot_bank_enabled()) {
         const uint32_t bank   = (uint32_t) model.moe_slot_bank_size();
         const uint32_t n_exp  = model.hparams.n_expert;
         const uint32_t n_used = std::max<uint32_t>(1, model.hparams.n_expert_used);
         if (bank < n_exp) {
-            const uint32_t ub_max = std::max<uint32_t>(1, bank / n_used);
+            uint32_t ub_max = std::max<uint32_t>(1, bank / n_used);
+            // LLAMA_MOE_UB_MAX overrides the worst-case cap. Raising it folds a multi-ubatch
+            // prefill into one graph so the bank is filled once per layer instead of once per
+            // ubatch. It is still bounded by the bank: a graph that needs more distinct
+            // experts than there are slots throws inside the graph, so only raise this
+            // together with a bank that can hold the whole batch.
+            if (const char * ub_env = std::getenv("LLAMA_MOE_UB_MAX")) {
+                const int v = std::atoi(ub_env);
+                if (v > 0 && (uint32_t) v > ub_max) {
+                    ub_max = (uint32_t) v;
+                }
+            }
             if (cparams.n_ubatch > ub_max) {
                 LLAMA_LOG_WARN("%s: n_ubatch %u -> %u (MoE slot bank %u < %u experts, top-%u)\n",
                         __func__, cparams.n_ubatch, ub_max, bank, n_exp, n_used);
@@ -840,6 +852,12 @@ static float * logits_row_dequant(const float * base, int64_t row, int64_t n_voc
 static void logits_store_fp16(ggml_backend_t backend, ggml_tensor * t, float * base, int64_t row0, int64_t n_rows, int64_t n_vocab) {
     const int64_t chunk = 32;
     std::vector<float> tmp((size_t) chunk*n_vocab);
+    // The graph is submitted asynchronously and `t_logits` lives on `backend`
+    // (HTP computes off-thread). Wait for that backend before reading the logits
+    // tensor back, otherwise we can copy a half-written row (the old
+    // ggml_backend_tensor_get_async path flushed the backend; the plain
+    // ggml_backend_tensor_get path does not).
+    ggml_backend_synchronize(backend);
     for (int64_t r = 0; r < n_rows; r += chunk) {
         int64_t nr = std::min(chunk, n_rows-r);
         ggml_backend_tensor_get(t, tmp.data(), (size_t) r*n_vocab*sizeof(float), (size_t) nr*n_vocab*sizeof(float));

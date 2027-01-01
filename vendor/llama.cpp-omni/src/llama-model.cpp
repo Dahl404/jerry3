@@ -8,6 +8,7 @@
 #include "llama-moe-experts.h"
 #include "llama-cparams.h"
 #include "llama-model-loader.h"
+#include "les2/les2.h"
 
 #include "llama-kv-cache.h"
 #include "llama-kv-cache-iswa.h"
@@ -1146,6 +1147,31 @@ void llama_model_base::load_hparams(llama_model_loader & ml) {
         GGML_ASSERT(hparams.n_expert_groups == 0);
     }
 
+    auto load_prun = [&](llm_kv key, std::array<int32_t, LLAMA_MAX_LAYERS> & table, const char * name, const char * phase) {
+        std::fill(table.begin(), table.end(), 0);
+        if (!ml.get_arr(key, table, false)) {
+            return;
+        }
+        uint32_t n_set = 0;
+        for (uint32_t il = 0; il < LLAMA_MAX_LAYERS; ++il) {
+            const int32_t n = table[il];
+            if (n < 0 || (uint32_t) n > hparams.n_expert_used) {
+                throw std::runtime_error(format("%s: layer %u %s = %d, expected 0..%u",
+                        __func__, il, name, n, hparams.n_expert_used));
+            }
+            if (n > 0) {
+                if (il >= hparams.n_layer) {
+                    throw std::runtime_error(format("%s: %s has a value past n_layer = %u",
+                            __func__, name, hparams.n_layer));
+                }
+                n_set++;
+            }
+        }
+        LLAMA_LOG_INFO("%s: %s set for %u/%u layers (%s)\n", __func__, name, n_set, hparams.n_layer, phase);
+    };
+    load_prun(LLM_KV_MOE_EXPERT_PRUN,         hparams.moe_expert_prun,         "moe_expert_prun",         "decode only");
+    load_prun(LLM_KV_MOE_EXPERT_PRUN_PREFILL, hparams.moe_expert_prun_prefill, "moe_expert_prun_prefill", "prefill only");
+
     std::fill(hparams.n_head_arr.begin(),    hparams.n_head_arr.end(),    0);
     std::fill(hparams.n_head_kv_arr.begin(), hparams.n_head_kv_arr.end(), 0);
     std::fill(hparams.n_ff_arr.begin(),      hparams.n_ff_arr.end(),      0);
@@ -1254,6 +1280,46 @@ void llama_model_base::load_hparams(llama_model_loader & ml) {
 
     // per-arch hparams
     load_arch_hparams(ml);
+
+    // LES 2.0 decode profile (series -> model -> preset). The preset tables are
+    // compiled into the engine; see src/les2/les2.h and docs/les/les2-config.md.
+    {
+        auto gguf_string = [&](const char * key) -> std::string {
+            const int id = gguf_find_key(ml.metadata, key);
+            if (id < 0 || gguf_get_kv_type(ml.metadata, id) != GGUF_TYPE_STRING) {
+                return {};
+            }
+            return gguf_get_val_str(ml.metadata, id);
+        };
+        const std::string basename     = gguf_string("general.basename");
+        const std::string gguf_profile = gguf_string("les2.profile");
+
+        bool legacy_tables = false;
+        for (uint32_t il = 0; il < hparams.n_layer && il < LLAMA_MAX_LAYERS; ++il) {
+            if (hparams.moe_expert_prun[il] > 0 || hparams.moe_expert_prun_prefill[il] > 0) {
+                legacy_tables = true;
+                break;
+            }
+        }
+
+        const char * env_selector = std::getenv("LLAMA_LES2_PROFILE");
+        const char * override_selector =
+            params.les2_profile && params.les2_profile[0] != '\0' ? params.les2_profile : env_selector;
+
+        llama_les2_model_info info = {};
+        info.name                 = name.c_str();
+        info.basename             = basename.c_str();
+        info.arch                 = ml.get_arch();
+        info.n_layer              = hparams.n_layer;
+        info.n_transformer_layers = hparams.n_layer > hparams.nextn_predict_layers
+                ? hparams.n_layer - hparams.nextn_predict_layers
+                : hparams.n_layer;
+        info.n_embd               = hparams.n_embd;
+        info.n_expert             = hparams.n_expert;
+        info.n_expert_used        = hparams.n_expert_used;
+
+        llama_les2_configure(info, override_selector, gguf_profile.c_str(), legacy_tables, hparams);
+    }
 
     // Routed experts declared by the model file itself.
     //
@@ -2272,12 +2338,23 @@ int64_t llama_model::moe_experts_bytes_per_slot() const {
     return (int64_t) pimpl->moe_experts->bytes_per_slot_all_layers();
 }
 
-int32_t llama_model::moe_decode_window() const {
+int32_t llama_model::moe_prefill_resident() const {
     if (!pimpl->moe_experts) {
         return 0;
     }
-    if (pimpl->moe_decode_window_cached >= 0) {
-        return pimpl->moe_decode_window_cached;
+    const char * s = std::getenv("LLAMA_MOE_PREFILL_RESIDENT");
+    int32_t want = (s && *s) ? std::atoi(s) : params.moe_prefill_resident;
+    if (want <= 0) {
+        return 0;
+    }
+    const int32_t w = moe_decode_window();
+    return w > 0 ? std::min(want, w) : 0;
+}
+
+int32_t llama_model::moe_decode_window() const {
+    if (!pimpl->moe_experts) {
+        return 0;
+
     }
     const int32_t n_moe = pimpl->moe_experts->layer_count();
     if (n_moe <= 0) {
@@ -2774,7 +2851,9 @@ llama_model_params llama_model_default_params() {
         /*.moe_slot_bank               =*/ 0,
         /*.moe_decode_window           =*/ 0,
         /*.moe_prefetch_k              =*/ -1,
+        /*.moe_prefill_resident        =*/ 0,
         /*.moe_expert_predictor        =*/ false,
+        /*.les2_profile                =*/ nullptr,
         /*.vocab_only                  =*/ false,
         /*.use_mmap                    =*/ true,
         /*.use_direct_io               =*/ false,

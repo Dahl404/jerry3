@@ -9,6 +9,7 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -713,6 +714,8 @@ struct llama_model {
     /// 由 `LLAMA_MOE_DECODE_WINDOW` 决定（`auto` = bank / MoE 层数）。
     int32_t moe_decode_window() const;
 
+    int32_t moe_prefill_resident() const;
+
     /// 每层的 decode 窗口宽度（**按 MoE 层序号**，不含预读暂存区）。
     ///
     /// 为什么需要按层：实测各层的「窗口容量→miss」曲线差别很大 —— layer 0 要到
@@ -766,6 +769,14 @@ protected:
 
     struct impl;
     std::unique_ptr<impl> pimpl;
+
+private:
+    friend class llama_moe_slot_runtime;
+    // Contexts share the model's physical expert tensors. Disable cross-phase reuse
+    // for a group of overlapping runtimes until all members of that group are gone.
+    mutable std::mutex moe_window_users_mutex;
+    struct moe_window_group;
+    mutable std::weak_ptr<moe_window_group> moe_window_users;
 };
 
 llama_model * llama_model_create(llm_arch arch, const llama_model_params & params);

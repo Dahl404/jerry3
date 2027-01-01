@@ -500,9 +500,11 @@ struct common_params {
     std::vector<llama_model_kv_override> kv_overrides;
     std::vector<llama_model_tensor_buft_override> tensor_buft_overrides;
 
+    std::string les2_profile;
     int32_t moe_slot_bank     = 0;
     int32_t moe_decode_window = 0;   // 0 = off/env, -1 = auto, >0 = slots/layer
     int32_t moe_prefetch_k    = -1;  // -1 = env/default, 0 = off, >0 = prefetch depth
+    int32_t moe_prefill_resident = 0;
     bool    moe_predictor     = false;
     // 0 = hparams. Prefill/decode can differ; experts stays at training K.
     int32_t moe_k_prefill = 0;

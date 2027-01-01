@@ -1,6 +1,10 @@
 #include "models.h"
 #include "llama-moe-experts.h"
 #include "llama-moe-slot.h"
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 
 void llama_model_minicpm5_moe::load_arch_hparams(llama_model_loader & ml) {
     if (hparams.n_embd_head_k_full != hparams.n_embd_head_v_full) {
@@ -394,7 +398,45 @@ llama_model_minicpm5_moe::graph::graph(const llama_model & model, const llm_grap
     // `_prev` state is only read by the trained head; keep it for every ubatch (prefill
     // included) so the first decode step already has the last prefill token.
     const bool keep_prev   = lookahead && trained && !cparams.warmup;
-    const bool predict     = lookahead && ubatch.n_tokens == 1;
+    // LES 2.0 prefill prefetch: nonzero also during prefill when the slot
+    // runtime can use it (shared bank, decode window, single context).
+    const int prediction_gate = moe_slots ? moe_slots->routing_prediction_width(ubatch.n_tokens) : 0;
+
+    // Match prefill prefetch width to the target layer's top-k table.
+    static const bool align_prefetch_width = [] {
+        const char * s = std::getenv("LLAMA_MOE_PREFETCH_WIDTH_ALIGN");
+        return !(s && *s && *s == '0');
+    }();
+    const auto prefetch_width_for = [&](int target) -> int {
+        if (prediction_gate <= 0) {
+            return 0;
+        }
+        if (!align_prefetch_width) {
+            return prediction_gate;
+        }
+        const int64_t k = moe_n_expert_used(target, n_expert_used);
+        return (int) std::min<int64_t>(prediction_gate, std::max<int64_t>(k, 1));
+    };
+
+    if (prediction_gate > 0 && ubatch.n_tokens > 1 && !cparams.warmup) {
+        static bool prefetch_width_logged = false;
+        if (!prefetch_width_logged) {
+            prefetch_width_logged = true;
+            std::string table;
+            double sum = 0.0;
+            int n = 0;
+            for (int j = 0; j < n_layer; ++j) {
+                const int w = prefetch_width_for(j);
+                sum += w;
+                ++n;
+                table += (j ? "," : "") + std::to_string(j) + ":" + std::to_string(w);
+            }
+            fprintf(stderr, "[les] prefill-prefetch-width: align=%d mean=%.2f [%s]\n",
+                    (int) align_prefetch_width, n ? sum / n : 0.0, table.c_str());
+        }
+    }
+
+    const bool predict     = prediction_gate > 0;
 
     // current_prev: the previous token's ffn_norm per block. Two banks, one per ubatch parity:
     // each ubatch reads the bank the previous ubatch wrote and writes the other, so no row is
@@ -454,7 +496,7 @@ llama_model_minicpm5_moe::graph::graph(const llama_model & model, const llm_grap
         if (tgt.ffn_exp_probs_b) {
             scores = ggml_add(ctx0, scores, tgt.ffn_exp_probs_b);
         }
-        return ggml_top_k(ctx0, scores, moe_slots->lookahead_prefetch_depth());
+        return ggml_top_k(ctx0, scores, prefetch_width_for(target));
     };
 
     for (int il = 0; il < n_layer; ++il) {
@@ -521,7 +563,7 @@ llama_model_minicpm5_moe::graph::graph(const llama_model & model, const llm_grap
         if ((uint32_t) il < hparams.n_layer_dense_lead) {
             // a dense block has no per-layer CPU op to carry the prediction, so the next
             // (MoE) block's prediction gets an op of its own
-            if (predict && il + 1 < n_layer && model.layers[il + 1].ffn_gate_inp) {
+            if (predict && ubatch.n_tokens == 1 && il + 1 < n_layer && model.layers[il + 1].ffn_gate_inp) {
                 ggml_tensor * hand_off = moe_slots->build_lookahead_only(ctx0, build_prediction(cur, il + 1), il + 1);
                 if (hand_off) {
                     ggml_build_forward_expand(gf, hand_off);

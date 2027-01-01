@@ -650,13 +650,16 @@ static int load_model_and_ctx(const struct jerry_llm_options * opts,
         const int32_t bank = opts->moe_slot_bank < 0 ? geom.n_expert : opts->moe_slot_bank;
         fprintf(stderr,
                 "jerry3: GGUF routed experts: layers=%d experts=%d used=%d bytes_per_slot=%zu"
-                " -> moe_slot_bank=%d moe_decode_window=%d moe_prefetch_k=%d\n",
+                " -> moe_slot_bank=%d moe_decode_window=%d moe_prefetch_k=%d moe_prefill_resident=%d\n",
                 (int) geom.n_layer, (int) geom.n_expert, (int) geom.n_expert_used,
                 geom.bytes_per_slot, (int) bank, (int) opts->moe_decode_window,
-                (int) opts->moe_prefetch_k);
+                (int) opts->moe_prefetch_k, (int) opts->moe_prefill_resident);
         mp.moe_slot_bank = bank;
         mp.moe_decode_window = opts->moe_decode_window;
         mp.moe_prefetch_k = opts->moe_prefetch_k;
+        /* auto (<0): promote as many prefill experts as the decode window allows
+         * (the model clamps to moe_decode_window()). 0 = off, >0 = explicit. */
+        mp.moe_prefill_resident = opts->moe_prefill_resident < 0 ? 4096 : opts->moe_prefill_resident;
     }
 
     const double t_load0 = now_ms();

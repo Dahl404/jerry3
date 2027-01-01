@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <strings.h>
 #include <time.h>
 
 #ifndef PATH_MAX
@@ -591,6 +592,13 @@ static void agent_mem_persist(agent_ctx_t * ctx) {
  * Pending is the unconsolidated tail (<1 chunk) so resume is exact.
  * Register + state are checkpointed after every chunk. */
 typedef struct { char * path; long long off; } sleep_wm_t;
+/* One replayable input file for sleep / TTT corpus consolidation. */
+typedef enum {
+    SLEEP_FILE_TEXT = 0,   /* raw document text, line by line              */
+    SLEEP_FILE_JSONL = 1,  /* one JSON record per line                     */
+    SLEEP_FILE_JSON = 2    /* one JSON record or an array of records       */
+} sleep_file_kind_t;
+typedef struct { char * path; sleep_file_kind_t kind; } sleep_file_t;
 typedef struct { sleep_wm_t * v; size_t n, cap; j3_buf_t pending; } sleep_state_t;
 
 static void sleep_state_path(char * out, size_t n) {
@@ -690,41 +698,180 @@ static size_t sleep_cut_chunk(agent_ctx_t * ctx, j3_buf_t * buf, size_t chunk_to
     return lo;
 }
 
-int agent_sleep_consolidate(agent_ctx_t * ctx, const char * session_dir,
-                            const char * session_file, char * err, size_t err_size) {
-    if (!ctx || !ctx->mem_on || !ctx->mem) {
-        agent_err(err, err_size, "sleep: CLS memory unavailable");
-        return -1;
-    }
-    ctx->sleep_mode = true;
-    /* Collect log files. */
-    char ** files = NULL; size_t nf = 0, cf = 0;
-    const char * dir = (session_dir && *session_dir) ? session_dir : session_default_dir();
-    if (session_file && *session_file) {
-        files = (char **) calloc(1, sizeof(char *));
-        if (files) { files[0] = strdup(session_file); nf = files[0] ? 1 : 0; cf = 1; }
-    } else {
-        DIR * d = opendir(dir);
-        if (!d) { agent_err(err, err_size, "sleep: cannot open session dir"); return -1; }
-        struct dirent * de;
-        while ((de = readdir(d)) != NULL) {
-            size_t ln = strlen(de->d_name);
-            if (ln < 7 || strcmp(de->d_name + ln - 6, ".jsonl") != 0) continue;
-            if (nf == cf) {
-                size_t nc = cf ? cf * 2 : 16;
-                char ** nv = (char **) realloc(files, nc * sizeof(char *));
-                if (!nv) break;
-                files = nv; cf = nc;
+/* Append one JSONL/JSON record to the consolidation accumulator. Session logs
+ * use {"type": ..., "content": ...}; the common training-dataset shapes are
+ * accepted too so a dataset can be fed as-is:
+ *   {"prompt": ..., "completion": ...}
+ *   {"instruction": ..., "input": ..., "output": ...}   (input optional)
+ *   {"question": ..., "answer": ...}
+ *   {"text": ...}                                       (raw document)
+ *   {"messages": [{"role": ..., "content": ...}, ...]}  (sharegpt/openai)
+ * Returns true when something was appended. */
+static bool sleep_jsonl_record(const j3_json_val_t * obj, j3_buf_t * acc) {
+    if (!obj || obj->kind != J3_JSON_OBJECT) return false;
+    {
+        const char * type = j3_json_str(j3_json_obj_get(obj, "type"));
+        const char * content = j3_json_str(j3_json_obj_get(obj, "content"));
+        if (type && content && *content) {
+            const char * role = NULL;
+            if (strcmp(type, "user") == 0) role = "user";
+            else if (strcmp(type, "assistant") == 0) role = "assistant";
+            else if (strcmp(type, "tool") == 0 || strcmp(type, "tool_result") == 0) role = "tool";
+            /* system/meta/tool_call skipped: prompt, not experience */
+            if (role) {
+                j3_buf_append_str(acc, role);
+                j3_buf_append_str(acc, ": ");
+                j3_buf_append_str(acc, content);
+                j3_buf_append_str(acc, "\n");
+                return true;
             }
-            char full[PATH_MAX];
-            snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
-            files[nf] = strdup(full);
-            if (files[nf]) nf++;
         }
-        closedir(d);
-        qsort(files, nf, sizeof(char *), sleep_cmp_str);
     }
+    {
+        const char * prompt = j3_json_str(j3_json_obj_get(obj, "prompt"));
+        const char * completion = j3_json_str(j3_json_obj_get(obj, "completion"));
+        if (prompt && *prompt) {
+            j3_buf_append_str(acc, "user: ");
+            j3_buf_append_str(acc, prompt);
+            j3_buf_append_str(acc, "\n");
+            if (completion && *completion) {
+                j3_buf_append_str(acc, "assistant: ");
+                j3_buf_append_str(acc, completion);
+                j3_buf_append_str(acc, "\n");
+            }
+            return true;
+        }
+    }
+    {
+        const char * instr = j3_json_str(j3_json_obj_get(obj, "instruction"));
+        const char * input = j3_json_str(j3_json_obj_get(obj, "input"));
+        const char * out = j3_json_str(j3_json_obj_get(obj, "output"));
+        if (instr && *instr) {
+            j3_buf_append_str(acc, "user: ");
+            j3_buf_append_str(acc, instr);
+            if (input && *input) {
+                j3_buf_append_str(acc, "\n");
+                j3_buf_append_str(acc, input);
+            }
+            j3_buf_append_str(acc, "\n");
+            if (out && *out) {
+                j3_buf_append_str(acc, "assistant: ");
+                j3_buf_append_str(acc, out);
+                j3_buf_append_str(acc, "\n");
+            }
+            return true;
+        }
+    }
+    {
+        const char * q = j3_json_str(j3_json_obj_get(obj, "question"));
+        const char * a = j3_json_str(j3_json_obj_get(obj, "answer"));
+        if (q && *q) {
+            j3_buf_append_str(acc, "user: ");
+            j3_buf_append_str(acc, q);
+            j3_buf_append_str(acc, "\n");
+            if (a && *a) {
+                j3_buf_append_str(acc, "assistant: ");
+                j3_buf_append_str(acc, a);
+                j3_buf_append_str(acc, "\n");
+            }
+            return true;
+        }
+    }
+    {
+        const char * text = j3_json_str(j3_json_obj_get(obj, "text"));
+        if (text && *text) {
+            j3_buf_append_str(acc, "doc: ");
+            j3_buf_append_str(acc, text);
+            j3_buf_append_str(acc, "\n");
+            return true;
+        }
+    }
+    {
+        const j3_json_val_t * msgs = j3_json_obj_get(obj, "messages");
+        if (msgs && msgs->kind == J3_JSON_ARRAY && j3_json_len(msgs) > 0) {
+            bool any = false;
+            const size_t nm = j3_json_len(msgs);
+            for (size_t i = 0; i < nm; ++i) {
+                const j3_json_val_t * m = j3_json_at(msgs, i);
+                const char * role = j3_json_str(j3_json_obj_get(m, "role"));
+                const char * c = j3_json_str(j3_json_obj_get(m, "content"));
+                if (!role || !c || !*c) continue;
+                if (strcmp(role, "system") == 0 || strcmp(role, "developer") == 0) continue;
+                j3_buf_append_str(acc, role);
+                j3_buf_append_str(acc, ": ");
+                j3_buf_append_str(acc, c);
+                j3_buf_append_str(acc, "\n");
+                any = true;
+            }
+            return any;
+        }
+    }
+    return false;
+}
 
+/* The neocortex plan (rank + target list) only exists once a register has
+ * been created, which normally happens on the first daytime ingest. A corpus
+ * run on a fresh session dir has no register yet, so bootstrap one from the
+ * first chunk (plain ingest: no TTT, Stage-1 salience only). */
+static void sleep_ensure_register(agent_ctx_t * ctx, const char * chunk) {
+    uint32_t rank = 0;
+    size_t n_targets = 0;
+    if (memory_neocortex_rank(ctx->mem, &rank, &n_targets) == 0) {
+        return; /* register exists */
+    }
+    if (memory_ingest(ctx->mem, "doc", chunk) != 0) {
+        fprintf(stderr, "jerry3: ttt: register bootstrap failed: %s\n",
+                memory_last_error(ctx->mem));
+        return;
+    }
+    fprintf(stderr, "jerry3: ttt: register bootstrapped from first chunk\n");
+}
+
+/* Feed the accumulator through chunked TTT until it holds < chunk_tokens.
+ * `cur` is the per-file byte watermark reported in the checkpoint line. */
+static void sleep_drain_chunks(agent_ctx_t * ctx, j3_buf_t * acc,
+                               sleep_state_t * st, const char * path,
+                               const char * tag, size_t chunk_tokens,
+                               long long cur, uint64_t * chunks, double t0,
+                               const char * state_path) {
+    size_t cut;
+    while ((cut = sleep_cut_chunk(ctx, acc, chunk_tokens)) > 0) {
+        char * chunk = (char *) malloc(cut + 1);
+        if (!chunk) break;
+        memcpy(chunk, acc->data, cut); chunk[cut] = '\0';
+        size_t rem = acc->len - cut;
+        memmove(acc->data, acc->data + cut, rem);
+        acc->len = rem; if (acc->data) acc->data[rem] = '\0';
+        uint64_t before = ctx->cls_ttt_passes;
+        ctx->sleep_direct = true;
+        sleep_ensure_register(ctx, chunk);
+        agent_cls_ttt_update(ctx, tag, chunk);
+        ctx->sleep_direct = false;
+        free(chunk);
+        (*chunks)++;
+        /* Checkpoint: register, then watermark+pending. */
+        agent_mem_persist(ctx);
+        sleep_wm_set(st, path, cur);
+        st->pending.len = 0;
+        if (st->pending.data) st->pending.data[0] = '\0';
+        if (acc->len) j3_buf_append(&st->pending, acc->data, acc->len);
+        sleep_state_save(st, state_path);
+        fprintf(stderr,
+                "jerry3: %s: chunk %llu %s off=%lld trained=%d passes=%llu skips=%llu elapsed=%.1fs\n",
+                tag, (unsigned long long) *chunks, path, cur,
+                ctx->cls_ttt_passes > before ? 1 : 0,
+                (unsigned long long) ctx->cls_ttt_passes,
+                (unsigned long long) ctx->cls_ttt_skips,
+                (agent_now_ms() - t0) / 1000.0);
+    }
+}
+
+/* Shared replay loop for sleep (session logs) and TTT corpus consolidation:
+ * all files go through the same gated 256-token chunk pipeline, checkpointing
+ * register + per-file byte watermark after each chunk (resumable). */
+static int sleep_run_files(agent_ctx_t * ctx, sleep_file_t * files, size_t nf,
+                           const char * tag, char * err, size_t err_size) {
+    ctx->sleep_mode = true;
     char state_path[PATH_MAX];
     sleep_state_path(state_path, sizeof(state_path));
     sleep_state_t st;
@@ -736,72 +883,96 @@ int agent_sleep_consolidate(agent_ctx_t * ctx, const char * session_dir,
     const size_t chunk_tokens = chunk_env >= 16.0f ? (size_t) chunk_env : 256u;
     uint64_t chunks = 0;
     const double t0 = agent_now_ms();
-    fprintf(stderr, "jerry3: sleep: %zu log(s), pending=%zu B, chunk=%zu tok\n",
-            nf, acc.len, chunk_tokens);
+    fprintf(stderr, "jerry3: %s: %zu file(s), pending=%zu B, chunk=%zu tok\n",
+            tag, nf, acc.len, chunk_tokens);
 
     for (size_t fi = 0; fi < nf; ++fi) {
-        FILE * f = fopen(files[fi], "rb");
-        if (!f) { fprintf(stderr, "jerry3: sleep: skip unreadable %s\n", files[fi]); continue; }
-        long long off = sleep_wm_get(&st, files[fi]);
+        /* Whole-file JSON: parse once, feed each record; no byte watermark. */
+        if (files[fi].kind == SLEEP_FILE_JSON) {
+            FILE * jf = fopen(files[fi].path, "rb");
+            if (!jf) {
+                fprintf(stderr, "jerry3: %s: skip unreadable %s\n", tag, files[fi].path);
+                continue;
+            }
+            fseeko(jf, 0, SEEK_END);
+            const long long jsz = ftello(jf);
+            fseeko(jf, 0, SEEK_SET);
+            if (jsz <= 0 || jsz > 48LL * 1024 * 1024) {
+                fprintf(stderr,
+                        "jerry3: %s: skip %s (size %lld B; JSON cap 48 MiB, use .jsonl)\n",
+                        tag, files[fi].path, jsz);
+                fclose(jf);
+                continue;
+            }
+            /* Whole-file JSON: the watermark records the file length, so an
+             * unchanged file is skipped on resume (use .jsonl for chunk-level
+             * resume of large datasets). */
+            if (sleep_wm_get(&st, files[fi].path) == jsz) {
+                fclose(jf);
+                continue;
+            }
+            char * jbuf = (char *) malloc((size_t) jsz + 1u);
+            if (!jbuf) { fclose(jf); continue; }
+            const size_t got = fread(jbuf, 1, (size_t) jsz, jf);
+            jbuf[got] = '\0';
+            fclose(jf);
+            char jerr[128]; jerr[0] = '\0';
+            j3_json_val_t * root = j3_json_parse(jbuf, jerr, sizeof(jerr));
+            free(jbuf);
+            if (!root) {
+                fprintf(stderr, "jerry3: %s: skip %s (bad JSON: %s)\n",
+                        tag, files[fi].path, jerr[0] ? jerr : "parse error");
+                continue;
+            }
+            if (root->kind == J3_JSON_ARRAY) {
+                const size_t nrec = j3_json_len(root);
+                for (size_t i = 0; i < nrec; ++i) {
+                    sleep_jsonl_record(j3_json_at(root, i), &acc);
+                    sleep_drain_chunks(ctx, &acc, &st, files[fi].path, tag,
+                                       chunk_tokens, 0, &chunks, t0, state_path);
+                }
+            } else {
+                sleep_jsonl_record(root, &acc);
+                sleep_drain_chunks(ctx, &acc, &st, files[fi].path, tag,
+                                   chunk_tokens, 0, &chunks, t0, state_path);
+            }
+            j3_json_free(root);
+            sleep_wm_set(&st, files[fi].path, jsz);
+            st.pending.len = 0;
+            if (st.pending.data) st.pending.data[0] = '\0';
+            if (acc.len) j3_buf_append(&st.pending, acc.data, acc.len);
+            sleep_state_save(&st, state_path);
+            continue;
+        }
+        FILE * f = fopen(files[fi].path, "rb");
+        if (!f) {
+            fprintf(stderr, "jerry3: %s: skip unreadable %s\n", tag, files[fi].path);
+            continue;
+        }
+        long long off = sleep_wm_get(&st, files[fi].path);
         struct stat fst;
-        if (stat(files[fi], &fst) == 0 && off > (long long) fst.st_size) off = 0;
+        if (stat(files[fi].path, &fst) == 0 && off > (long long) fst.st_size) off = 0;
         if (off > 0) fseeko(f, (off_t) off, SEEK_SET);
         char * line = NULL; size_t lcap = 0; ssize_t lr;
         long long cur = off;
         while ((lr = getline(&line, &lcap, f)) > 0) {
             cur += lr;
-            char perr[128]; perr[0] = '\0';
-            j3_json_val_t * obj = j3_json_parse(line, perr, sizeof(perr));
-            if (!obj) continue;
-            const char * type = j3_json_str(j3_json_obj_get(obj, "type"));
-            const char * content = j3_json_str(j3_json_obj_get(obj, "content"));
-            const char * role = NULL;
-            if (type && content && *content) {
-                if (strcmp(type, "user") == 0) role = "user";
-                else if (strcmp(type, "assistant") == 0) role = "assistant";
-                else if (strcmp(type, "tool") == 0 || strcmp(type, "tool_result") == 0) role = "tool";
-                /* system/meta/tool_call skipped: prompt, not experience */
+            if (files[fi].kind == SLEEP_FILE_JSONL) {
+                char perr[128]; perr[0] = '\0';
+                j3_json_val_t * obj = j3_json_parse(line, perr, sizeof(perr));
+                if (obj) {
+                    sleep_jsonl_record(obj, &acc);
+                    j3_json_free(obj);
+                }
+            } else {
+                j3_buf_append(&acc, line, (size_t) lr);
             }
-            if (role) {
-                j3_buf_append_str(&acc, role);
-                j3_buf_append_str(&acc, ": ");
-                j3_buf_append_str(&acc, content);
-                j3_buf_append_str(&acc, "\n");
-            }
-            j3_json_free(obj);
-            size_t cut;
-            while ((cut = sleep_cut_chunk(ctx, &acc, chunk_tokens)) > 0) {
-                char * chunk = (char *) malloc(cut + 1);
-                if (!chunk) break;
-                memcpy(chunk, acc.data, cut); chunk[cut] = '\0';
-                size_t rem = acc.len - cut;
-                memmove(acc.data, acc.data + cut, rem);
-                acc.len = rem; if (acc.data) acc.data[rem] = '\0';
-                uint64_t before = ctx->cls_ttt_passes;
-                ctx->sleep_direct = true;
-                agent_cls_ttt_update(ctx, "sleep", chunk);
-                ctx->sleep_direct = false;
-                free(chunk);
-                chunks++;
-                /* Checkpoint: register, then watermark+pending. */
-                agent_mem_persist(ctx);
-                sleep_wm_set(&st, files[fi], cur);
-                st.pending.len = 0;
-                if (st.pending.data) st.pending.data[0] = '\0';
-                if (acc.len) j3_buf_append(&st.pending, acc.data, acc.len);
-                sleep_state_save(&st, state_path);
-                fprintf(stderr,
-                        "jerry3: sleep: chunk %llu %s off=%lld trained=%d passes=%llu skips=%llu elapsed=%.1fs\n",
-                        (unsigned long long) chunks, files[fi], cur,
-                        ctx->cls_ttt_passes > before ? 1 : 0,
-                        (unsigned long long) ctx->cls_ttt_passes,
-                        (unsigned long long) ctx->cls_ttt_skips,
-                        (agent_now_ms() - t0) / 1000.0);
-            }
+            sleep_drain_chunks(ctx, &acc, &st, files[fi].path, tag,
+                               chunk_tokens, cur, &chunks, t0, state_path);
         }
         free(line);
         fclose(f);
-        sleep_wm_set(&st, files[fi], cur);
+        sleep_wm_set(&st, files[fi].path, cur);
         st.pending.len = 0;
         if (st.pending.data) st.pending.data[0] = '\0';
         if (acc.len) j3_buf_append(&st.pending, acc.data, acc.len);
@@ -811,7 +982,7 @@ int agent_sleep_consolidate(agent_ctx_t * ctx, const char * session_dir,
     const char * flush = getenv("JERRY3_SLEEP_FLUSH_PARTIAL");
     if (acc.len && flush && flush[0] == '1') {
         ctx->sleep_direct = true;
-        agent_cls_ttt_update(ctx, "sleep", acc.data);
+        agent_cls_ttt_update(ctx, tag, acc.data);
         ctx->sleep_direct = false;
         chunks++;
         acc.len = 0; if (acc.data) acc.data[0] = '\0';
@@ -820,16 +991,179 @@ int agent_sleep_consolidate(agent_ctx_t * ctx, const char * session_dir,
         sleep_state_save(&st, state_path);
     }
     fprintf(stderr,
-            "jerry3: sleep: done chunks=%llu passes=%llu skips=%llu pending=%zu B elapsed=%.1fs\n",
-            (unsigned long long) chunks,
+            "jerry3: %s: done chunks=%llu passes=%llu skips=%llu pending=%zu B elapsed=%.1fs\n",
+            tag, (unsigned long long) chunks,
             (unsigned long long) ctx->cls_ttt_passes,
             (unsigned long long) ctx->cls_ttt_skips, acc.len,
             (agent_now_ms() - t0) / 1000.0);
     j3_buf_free(&acc);
     sleep_state_free(&st);
-    for (size_t i = 0; i < nf; ++i) free(files[i]);
-    free(files);
+    (void) err; (void) err_size;
     return 0;
+}
+
+static int sleep_cmp_file(const void * a, const void * b) {
+    return strcmp(((const sleep_file_t *) a)->path,
+                  ((const sleep_file_t *) b)->path);
+}
+
+static void sleep_files_push(sleep_file_t ** files, size_t * nf, size_t * cf,
+                             char * own_path, sleep_file_kind_t kind) {
+    if (*nf == *cf) {
+        size_t nc = *cf ? *cf * 2 : 16;
+        sleep_file_t * nv = (sleep_file_t *) realloc(*files, nc * sizeof(*nv));
+        if (!nv) {
+            free(own_path);
+            return;
+        }
+        *files = nv; *cf = nc;
+    }
+    (*files)[*nf].path = own_path;
+    (*files)[*nf].kind = kind;
+    (*nf)++;
+}
+
+static void sleep_files_free(sleep_file_t * files, size_t nf) {
+    for (size_t i = 0; i < nf; ++i) free(files[i].path);
+    free(files);
+}
+
+/* Extension of the basename (including the dot), or "" when there is none. */
+static const char * sleep_path_ext(const char * path) {
+    const char * base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    const char * dot = strrchr(base, '.');
+    return dot ? dot : "";
+}
+
+/* Corpus text detection: sniff up to 4 KiB and reject files with NUL bytes. */
+static bool sleep_file_is_text(const char * path) {
+    FILE * f = fopen(path, "rb");
+    if (!f) return false;
+    unsigned char buf[4096];
+    const size_t n = fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    for (size_t i = 0; i < n; ++i) {
+        if (buf[i] == 0) return false;
+    }
+    return true;
+}
+
+/* Recursively collect corpus files: .jsonl/.ndjson as records, .json as a
+ * record or array of records, everything else non-binary as raw text.
+ * Directory entries are sorted so a replay order is deterministic. */
+static int sleep_collect_corpus(const char * path, sleep_file_t ** files,
+                                size_t * nf, size_t * cf, int depth) {
+    if (depth > 16) return 0;
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    if (S_ISDIR(st.st_mode)) {
+        DIR * d = opendir(path);
+        if (!d) return -1;
+        char ** names = NULL; size_t nn = 0, cn = 0;
+        struct dirent * de;
+        while ((de = readdir(d)) != NULL) {
+            if (de->d_name[0] == '.') continue;
+            if (nn == cn) {
+                size_t nc = cn ? cn * 2 : 16;
+                char ** nv = (char **) realloc(names, nc * sizeof(*nv));
+                if (!nv) break;
+                names = nv; cn = nc;
+            }
+            names[nn] = strdup(de->d_name);
+            if (names[nn]) nn++;
+        }
+        closedir(d);
+        qsort(names, nn, sizeof(char *), sleep_cmp_str);
+        int rc = 0;
+        for (size_t i = 0; i < nn; ++i) {
+            char child[PATH_MAX];
+            snprintf(child, sizeof(child), "%s/%s", path, names[i]);
+            if (sleep_collect_corpus(child, files, nf, cf, depth + 1) != 0) rc = -1;
+            free(names[i]);
+        }
+        free(names);
+        return rc;
+    }
+    if (!S_ISREG(st.st_mode)) return 0;
+    const char * ext = sleep_path_ext(path);
+    sleep_file_kind_t kind = SLEEP_FILE_TEXT;
+    if (strcasecmp(ext, ".jsonl") == 0 || strcasecmp(ext, ".ndjson") == 0) {
+        kind = SLEEP_FILE_JSONL;
+    } else if (strcasecmp(ext, ".json") == 0) {
+        kind = SLEEP_FILE_JSON;
+    } else if (!sleep_file_is_text(path)) {
+        return 0; /* binary: skip */
+    }
+    char * own = strdup(path);
+    if (!own) return -1;
+    sleep_files_push(files, nf, cf, own, kind);
+    return 0;
+}
+
+int agent_sleep_consolidate(agent_ctx_t * ctx, const char * session_dir,
+                            const char * session_file, char * err, size_t err_size) {
+    if (!ctx || !ctx->mem_on || !ctx->mem) {
+        agent_err(err, err_size, "sleep: CLS memory unavailable");
+        return -1;
+    }
+    /* Collect log files. */
+    sleep_file_t * files = NULL; size_t nf = 0, cf = 0;
+    const char * dir = (session_dir && *session_dir) ? session_dir : session_default_dir();
+    if (session_file && *session_file) {
+        char * own = strdup(session_file);
+        if (!own) { agent_err(err, err_size, "sleep: out of memory"); return -1; }
+        sleep_files_push(&files, &nf, &cf, own, SLEEP_FILE_JSONL);
+    } else {
+        DIR * d = opendir(dir);
+        if (!d) { agent_err(err, err_size, "sleep: cannot open session dir"); return -1; }
+        struct dirent * de;
+        while ((de = readdir(d)) != NULL) {
+            size_t ln = strlen(de->d_name);
+            if (ln < 7 || strcmp(de->d_name + ln - 6, ".jsonl") != 0) continue;
+            char full[PATH_MAX];
+            snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
+            char * own = strdup(full);
+            if (own) sleep_files_push(&files, &nf, &cf, own, SLEEP_FILE_JSONL);
+        }
+        closedir(d);
+        qsort(files, nf, sizeof(*files), sleep_cmp_file);
+    }
+    int rc = sleep_run_files(ctx, files, nf, "sleep", err, err_size);
+    sleep_files_free(files, nf);
+    return rc;
+}
+
+int agent_ttt_corpus_consolidate(agent_ctx_t * ctx,
+                                 const char * const * paths, size_t n_paths,
+                                 char * err, size_t err_size) {
+    if (!ctx || !ctx->mem_on || !ctx->mem) {
+        agent_err(err, err_size, "ttt: CLS memory unavailable");
+        return -1;
+    }
+    if (!paths || n_paths == 0) {
+        agent_err(err, err_size, "ttt: no corpus paths given");
+        return -1;
+    }
+    sleep_file_t * files = NULL; size_t nf = 0, cf = 0;
+    for (size_t i = 0; i < n_paths; ++i) {
+        if (!paths[i] || !*paths[i]) continue;
+        if (sleep_collect_corpus(paths[i], &files, &nf, &cf, 0) != 0) {
+            char msg[PATH_MAX + 64];
+            snprintf(msg, sizeof(msg), "ttt: cannot read corpus path '%s'", paths[i]);
+            agent_err(err, err_size, msg);
+            sleep_files_free(files, nf);
+            return -1;
+        }
+    }
+    if (nf == 0) {
+        agent_err(err, err_size, "ttt: no text files found in corpus");
+        sleep_files_free(files, nf);
+        return -1;
+    }
+    int rc = sleep_run_files(ctx, files, nf, "ttt", err, err_size);
+    sleep_files_free(files, nf);
+    return rc;
 }
 
 /* W21: content of the most recent user message (query seed for memory_query). */
@@ -1186,6 +1520,7 @@ int agent_open(const agent_config_t * cfg, const agent_callbacks_t * cbs,
     lo.moe_slot_bank = cfg->moe_slot_bank;
     lo.moe_decode_window = cfg->moe_decode_window;
     lo.moe_prefetch_k = cfg->moe_prefetch_k;
+    lo.moe_prefill_resident = cfg->moe_prefill_resident;
     if (jerry_llm_session_open(&lo, &ctx->llm) != 0) {
         agent_err(err, err_size, "failed to load model (llm session open)");
         agent_close(ctx);

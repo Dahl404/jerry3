@@ -30,6 +30,7 @@ static void usage(FILE * f) {
         "  jerry3 agent -m <model.gguf> --interactive [options]  interactive agent\n"
         "  jerry3 ui -m <model.gguf> [options]                    ncurses UI front end\n"
         "  jerry3 sleep -m <model.gguf> [options]                 overnight TTT consolidation\n"
+        "  jerry3 ttt -m <model.gguf> --corpus <path> [options]   TTT on documents/datasets\n"
         "  jerry3 --sleep -m <model.gguf> [options]               same\n"
         "  (run `jerry3 agent --help` / `jerry3 ui --help` for subcommand options)\n"
         "\n"
@@ -47,6 +48,8 @@ static void usage(FILE * f) {
         "                         0 = off, >0 = slots/layer\n"
         "  --moe-prefetch-k <n>   lookahead prefetch depth; -1 = llama default (default),\n"
         "                         0 = off, >0 = depth\n"
+        "  --moe-prefill-resident <n> experts/layer copied from prefill into the decode window;\n"
+        "                         -1 = auto (default), 0 = off, >0 = explicit\n"
         "\n"
         "Steering / capture (W9 / G4, J3 layers: L = residual entering block L, pre-norm):\n"
         "  --capture <out.bin>    prompt-only capture mode: evaluate prompts and write\n"
@@ -213,7 +216,8 @@ static bool parse_layer_range(const char * s, int32_t * lo, int32_t * hi) {
 
 int main(int argc, char ** argv) {
     const bool is_sleep = argc > 1 &&
-        (strcmp(argv[1], "sleep") == 0 || strcmp(argv[1], "--sleep") == 0);
+        (strcmp(argv[1], "sleep") == 0 || strcmp(argv[1], "ttt") == 0 ||
+         strcmp(argv[1], "--sleep") == 0);
     const bool is_agent = argc > 1 && (strcmp(argv[1], "agent") == 0 || is_sleep);
     const bool is_ui = argc > 1 && strcmp(argv[1], "ui") == 0;
     if (is_agent || is_ui) {
@@ -249,6 +253,7 @@ int main(int argc, char ** argv) {
     opts.moe_slot_bank = -1;     /* auto from GGUF geometry */
     opts.moe_decode_window = -1; /* auto, RAM-aware */
     opts.moe_prefetch_k = -1;    /* llama default */
+    opts.moe_prefill_resident = -1; /* auto */
     opts.steer_layers_lo = -1;   /* model default: 1 */
     opts.steer_layers_hi = -1;   /* model default: n_layer-1 */
     opts.steer_amp = 0.03f;      /* default amp */
@@ -321,6 +326,12 @@ int main(int argc, char ** argv) {
                 return 2;
             }
             opts.moe_prefetch_k = v;
+        } else if (strcmp(a, "--moe-prefill-resident") == 0) {
+            if (++i >= argc || !parse_i32(argv[i], &v)) {
+                fprintf(stderr, "jerry3: --moe-prefill-resident needs an integer\n");
+                return 2;
+            }
+            opts.moe_prefill_resident = v;
         } else if (strcmp(a, "--capture") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "jerry3: --capture needs an output path\n");

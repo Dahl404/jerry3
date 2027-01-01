@@ -141,6 +141,9 @@ is affiliated with or endorsed by Qualcomm.
 
 # overnight consolidation of session logs into the memory register
 ./jerry3 sleep -m model.gguf
+
+# TTT-train the register on documents or a dataset instead of the session log
+./jerry3 ttt -m model.gguf --corpus ~/docs/ --corpus dataset.jsonl
 ```
 
 Only one model process at a time on Termux — the app's memory ceiling is shared
@@ -152,7 +155,10 @@ by everything under it.
 `--homeostat on|off`, `--no-cls` (no register / KV prefix / escalation — the window is still trimmed and compacted),
 `--session <path>`, `--session-dir <dir>`, `--system <text>`,
 `--system-file <path>`, `--no-think`, `--max-steps <n>`, `-c <n_ctx>`,
-`-n <max tokens>`, `-t <threads>`, `-dev HTP0|Vulkan0|CPU`.
+`-n <max tokens>`, `-t <threads>`, `-dev HTP0|Vulkan0|CPU`, `--corpus <path>`
+(sleep / `jerry3 ttt` only: train the register's neocortex on documents or a
+dataset — raw text, `.jsonl`/`.ndjson` records or `.json` — instead of the
+session log; see `docs/ARCHITECTURE.md` §3.4).
 Add `--show-prompt` to dump each rendered prompt to stderr, `--verbose` for raw
 tokens and step timings.
 

@@ -1588,6 +1588,7 @@ int ui_cli_main(int argc, char **argv, const char *npu_libs_dir) {
     cfg.moe_slot_bank = -1;
     cfg.moe_decode_window = -1;
     cfg.moe_prefetch_k = -1;
+    cfg.moe_prefill_resident = -1;
     cfg.max_steps = 0; /* unlimited */
     cfg.enable_thinking = true;
     cfg.npu_libs_dir = npu_libs_dir;
@@ -1671,6 +1672,12 @@ int ui_cli_main(int argc, char **argv, const char *npu_libs_dir) {
                 return 2;
             }
             cfg.moe_prefetch_k = v;
+        } else if (strcmp(a, "--moe-prefill-resident") == 0) {
+            if (++i >= argc || !parse_i32_cli(argv[i], &v)) {
+                fprintf(stderr, "jerry3 ui: --moe-prefill-resident needs an integer\n");
+                return 2;
+            }
+            cfg.moe_prefill_resident = v;
         } else if (strcmp(a, "--system") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "jerry3 ui: --system needs text\n");
